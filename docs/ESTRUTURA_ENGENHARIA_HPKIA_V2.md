@@ -1,6 +1,6 @@
 # Estrutura de Engenharia — `.hpkia v2.0` (Núcleo Aberto Enxuto)
 
-Este documento especifica a engenharia da **versão `v2.0` (Referência Aberta sob Apache 2.0)**, deliberadamente enxuta para entrega rápida: **Conversor / Destilador + Chat CLI simples + Benchmark JSON**, sem banco de dados relacional nem servidor HTTP LAN (que entram na [`v2.1`](ESTRUTURA_ENGENHARIA_HPKIA_V2_1.md)).
+Este documento especifica a engenharia da **versão `v2.0` (Referência Aberta sob Apache 2.0)**, enxuta e autocontida: **Conversor / Destilador + Chat CLI simples + Benchmark JSON**, sem banco de dados nem servidor HTTP.
 
 ---
 
@@ -8,7 +8,7 @@ Este documento especifica a engenharia da **versão `v2.0` (Referência Aberta s
 
 > **Como** desenvolvedor ou pesquisador com uma GPU de **8 GB a 16 GB** (NVIDIA CUDA ou AMD ROCm),  
 > **quero** converter um modelo `GGUF` (ou ID do Hugging Face) para `.hpkia`, opcionalmente refiná-lo com `V11`/`V12 KD`, conversar com ele diretamente no terminal via um **Chat CLI simples** com ajuste automático de VRAM (`Full` vs. `Chunk512`) e gerar um **relatório JSON padronizado de benchmark**,  
-> **para** validar qualidade (`HumanEval`, `GSM8K`, `RULER`) e velocidade (`tok/s`, `TTFT`, `VRAM free`) de forma reproduzível e portável antes da camada de rede `v2.1`.
+> **para** validar qualidade (`HumanEval`, `GSM8K`, `RULER`) e velocidade (`tok/s`, `TTFT`, `VRAM free`) de forma reproduzível e portável.
 
 ---
 
@@ -25,20 +25,19 @@ Este documento especifica a engenharia da **versão `v2.0` (Referência Aberta s
 - **RNF-01:** Zero dependências de banco de dados ou daemons externos (apenas Python 3.12 + PyTorch + Triton 3.9+ + `huggingface_hub`).
 - **RNF-02:** Residência 100% em 8 GB WDDM (`Qwen3-14B p3c` em `5,84 GB` com `>= 330 MB` livres em `2K KV`; `17,28 tok/s` decode; `623 tok/s` prefill).
 - **RNF-03:** Equivalência `Chunk512` vs `Full` com `CosSim >= 0,9998`.
-- **RNF-04:** Formato binário puro `HPKIA` (`mmap`-friendly, sem `pickle`, inclusive no MoE) compatível com o leitor Go `pkg/hpkiaformat` (`v2.1`) e futura engine C++ (`v3.0`).
+- **RNF-04:** Formato binário puro `HPKIA` (`mmap`-friendly, sem `pickle`, inclusive no MoE) com cabeçalho JSON autodocumentado.
 
 ---
 
 ## 3. Critérios de Aceite (`v2.0`)
-1. `python -m engine.v2_triton pack ...` gera `.hpkia` válido legível pelo `hpkia inspect` em Go (`pkg/hpkiaformat/reader.go`).
+1. `python -m engine.v2_triton pack ...` gera `.hpkia` válido seguindo o schema `specs/hpkia_v2_format.schema.json`.
 2. `python -m engine.v2_triton chat qwen3_14b_p3c.hpkia` abre prompt interativo no terminal, negocia `Full` ou `Chunk512` automaticamente e imprime tokens em streaming com `tok/s` e `CUDA free`.
 3. `python -m engine.v2_triton bench ... --out report.json` produz JSON válido contendo `Qwen3-14B p3c` com `HumanEval-40 >= 85%`, `GSM8K-30 >= 75%` (`512t`) e `prefill_512 >= 450 tok/s`.
 
 ---
 
 ## 4. Linguagens (`v2.0`)
-- **Python `3.12` + Triton `3.9+` + PyTorch:** núcleo completo de conversão, KD e runtime portátil NVIDIA CUDA / AMD ROCm sob **Apache 2.0**.
-- **Go (`pkg/hpkiaformat` apenas como ferramenta auxiliar de inspeção opcional):** o leitor de cabeçalho em `main v2/pkg/hpkiaformat/reader.go` já valida a compatibilidade binária desde a `v2.0`.
+- **Python `3.12` + Triton `3.9+` + PyTorch:** núcleo completo de conversão, KD, Chat CLI e benchmark portátil NVIDIA CUDA / AMD ROCm sob **Apache 2.0**.
 
 ---
 
@@ -66,8 +65,7 @@ main v2/
 │       ├── chat_cli.py        # REPL simples no terminal para testar o modelo
 │       └── bench_json.py      # Gera JSON oficial de validação
 ├── benchmarks/                # Relatórios JSON gerados
-├── specs/                     # Schema JSON do cabeçalho e relatório
-└── pkg/hpkiaformat/           # Validador binário Go (ponte para v2.1)
+└── specs/                     # Schema JSON do cabeçalho e relatório
 ```
 
 ---
@@ -76,19 +74,18 @@ main v2/
 - **Sem banco de dados na `v2.0`.** Persistência baseada apenas em arquivos:
   1. Artefatos binários `.hpkia` (com metadados e índice embutidos no header JSON).
   2. Relatórios de validação em arquivos `.json` dentro de `benchmarks/`.
-  *(O banco SQLite/PostgreSQL entra apenas na `v2.1` para catálogo multi-modelo e histórico de servidor LAN.)*
 
 ---
 
-## 8. Struct dos Dados (`v2.0` — Schemas JSON/Dataclasses e Espelho Go)
-Mesmo sem o servidor Go na `v2.0`, os schemas JSON de cabeçalho e benchmark espelham diretamente `pkg/hpkiaformat/reader.go` e `internal/domain/types.go`:
+## 8. Struct dos Dados (`v2.0` — Schemas JSON e Dataclasses)
+Modelagem das entidades em Python (`dataclasses` / JSON Schema):
 - **Header `.hpkia`:** `meta` (`arch`, `profile`, `block_count`, `dim`, `ffn_dim`, `n_heads`, `n_kv`, `eps`, `rope_base`, `kd_steps`, `tokens`, `merges`) + `index` (`name`, `kind`, `rows`, `cols`, `off`, `len`).
 - **Relatório `bench_json`:** `hardware` (`gpu_name`, `vram_total_mb`, `cuda_free_mb`), `cartridge` (`file`, `size_mb`, `profile`), `prefill` (`mode`, `ttft_512_s`, `tps`), `decode` (`max_seq`, `tps`), `quality` (`humaneval_pass1`, `gsm8k_em`, `ruler8k_score`).
 
 ---
 
 ## 9. Contratos das Interfaces (`v2.0`)
-Contratos mínimos internos em Python (espelhados em `internal/application/ports/ports.go` para a `v2.1`):
+Contratos mínimos internos em Python (`engine/v2_triton/`):
 - `BaseCartridgeRuntime`: `load(path, max_seq, kv_fp8, prefill_mode)`, `generate_stream(prompt, max_tokens, temp, top_p, stop_strs) -> Iterator[str]`, `stats() -> dict`.
 - `OptimizerStage`: `run(src_gguf, out_hpkia, profile, steps) -> dict`.
 - `BenchmarkSuite`: `run(runtime, tests) -> BenchmarkReportJSON`.
@@ -96,7 +93,7 @@ Contratos mínimos internos em Python (espelhados em `internal/application/ports
 ---
 
 ## 10. Criação de Persistência (`v2.0`)
-- Substituída na `v2.0` pela **criação determinística do arquivo `.hpkia` e do diretório `benchmarks/`**; as migrations SQL (`migrations/001_initial_schema.up.sql`) já ficam versionadas para ativação na `v2.1`.
+- Baseada na **criação determinística do arquivo `.hpkia` (magic `HPKIA` + header JSON + payload binário)** e na gravação dos relatórios em `benchmarks/*.json`.
 
 ---
 
