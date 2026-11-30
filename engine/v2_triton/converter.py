@@ -432,7 +432,7 @@ def calibrate_gguf_rms_rot(
                 q = rms_batch(q, qn)
             if kn is not None:
                 k = rms_batch(k, kn)
-            q, k = apply_rope(q, k, cos, sin)
+            q, k = apply_rope(q, k, cos, sin, interleaved=(arch in ("llama", "mistral")))
             kr = k.repeat_interleave(n_heads // n_kv, dim=1)
             vr = v.repeat_interleave(n_heads // n_kv, dim=1)
             ao = F.scaled_dot_product_attention(q, kr, vr, attn_mask=causal).transpose(1, 2).contiguous().view(B, seq_len, q_dim)

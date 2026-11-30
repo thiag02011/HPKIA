@@ -403,6 +403,8 @@ class DenseRuntime(BaseCartridgeRuntime):
                 )
 
         attn_needs_fwht = objs["blk.0.attn_q.weight"]["kind"] != "fp8"
+        self.rope_interleaved = meta.arch in ("llama", "mistral")
+        rope_interleaved = self.rope_interleaved
         bdim_d = triton.next_power_of_2(dim)
         gqa_group = n_heads // n_kv
         attn_scale = 1.0 / math.sqrt(head_dim)
@@ -428,7 +430,7 @@ class DenseRuntime(BaseCartridgeRuntime):
                     q = rms_norm(q, norms[f"{p}.attn_q_norm.weight"], eps)
                 if f"{p}.attn_k_norm.weight" in norms:
                     k = rms_norm(k, norms[f"{p}.attn_k_norm.weight"], eps)
-                q, k = apply_rope(q, k, cos, sin)
+                q, k = apply_rope(q, k, cos, sin, interleaved=self.rope_interleaved)
                 if self.kv_fp8:
                     self.k_cache[i].view(torch.uint8).index_copy_(1, pos_t, k.clamp(-448.0, 448.0).to(torch.float8_e4m3fn).view(torch.uint8).view(n_kv, 1, head_dim))
                     self.v_cache[i].view(torch.uint8).index_copy_(1, pos_t, v.clamp(-448.0, 448.0).to(torch.float8_e4m3fn).view(torch.uint8).view(n_kv, 1, head_dim))
@@ -508,6 +510,7 @@ class DenseRuntime(BaseCartridgeRuntime):
         self.norms, self.objs, self.lm_head = norms, objs, lm_head
         self.n_layers, self.dim, self.n_heads, self.n_kv = n_layers, dim, n_heads, n_kv
         self.head_dim, self.q_dim, self.eps = head_dim, q_dim, eps
+        self.rope_interleaved = rope_interleaved
         self.cos_tab, self.sin_tab = cos_tab, sin_tab
 
         # RF-03: Measure CUDA free post-allocation of weights + KV-Cache + CUDAGraph
@@ -629,7 +632,7 @@ class DenseRuntime(BaseCartridgeRuntime):
                     q = rms_b(q, self.norms[f"{p}.attn_q_norm.weight"])
                 if f"{p}.attn_k_norm.weight" in self.norms:
                     k = rms_b(k, self.norms[f"{p}.attn_k_norm.weight"])
-                q, k = apply_rope(q, k, cos, sin)
+                q, k = apply_rope(q, k, cos, sin, interleaved=self.rope_interleaved)
                 if self.kv_fp8:
                     self.k_cache[i, :, p0:p1, :].copy_(k[0].clamp(-448.0, 448.0).to(torch.float8_e4m3fn))
                     self.v_cache[i, :, p0:p1, :].copy_(v[0].clamp(-448.0, 448.0).to(torch.float8_e4m3fn))

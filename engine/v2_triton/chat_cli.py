@@ -133,6 +133,13 @@ class ChatSession:
         """Appends user message, streams assistant response, updates history, and returns full reply."""
         st = self.runtime.stats()
         arch = str(st.get("arch", "qwen2"))
+        # Auto-detect ChatML-finetuned Llama/Mistral models (e.g., Hermes-3)
+        tok = getattr(self.runtime, "tok", None)
+        meta = getattr(self.runtime, "meta", None)
+        if arch in ("llama", "mistral") and tok is not None and meta is not None:
+            im_end_id = getattr(tok, "tok2id", {}).get("<|im_end|>")
+            if im_end_id is not None and meta.eos_token_id == im_end_id:
+                arch = "qwen2"
         self.history.append({"role": "user", "content": user_text})
         prompt = format_chatml_prompt(
             self.history,

@@ -215,16 +215,32 @@ def rms_norm(x: torch.Tensor, w: torch.Tensor, eps: float = 1e-6) -> torch.Tenso
     return (xf * torch.rsqrt(xf.pow(2).mean(-1, keepdim=True) + eps) * w.float()).to(x.dtype)
 
 
-def apply_rope(q: torch.Tensor, k: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor):
-    """Split-half RoPE for Q/K of shape (B, H, S, D)."""
-    def rot_half(t: torch.Tensor) -> torch.Tensor:
-        d2 = t.shape[-1] // 2
-        return torch.cat([-t[..., d2:], t[..., :d2]], dim=-1)
-
+def apply_rope(
+    q: torch.Tensor, k: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor, interleaved: bool = False
+):
+    """RoPE for Q/K of shape (B, H, S, D): split-half (Qwen) or interleaved pairs (Llama/Mistral GGUF)."""
     qf = q.float()
     kf = k.float()
     cf = cos.float()
     sf = sin.float()
+    if interleaved:
+        half = qf.shape[-1] // 2
+        ch = cf[..., :half]
+        sh = sf[..., :half]
+
+        def rot_pair(t: torch.Tensor) -> torch.Tensor:
+            t0 = t[..., 0::2]
+            t1 = t[..., 1::2]
+            out0 = t0 * ch - t1 * sh
+            out1 = t1 * ch + t0 * sh
+            return torch.stack((out0, out1), dim=-1).flatten(-2)
+
+        return rot_pair(qf).to(q.dtype), rot_pair(kf).to(k.dtype)
+
+    def rot_half(t: torch.Tensor) -> torch.Tensor:
+        d2 = t.shape[-1] // 2
+        return torch.cat([-t[..., d2:], t[..., :d2]], dim=-1)
+
     return (qf * cf + rot_half(qf) * sf).to(q.dtype), (kf * cf + rot_half(kf) * sf).to(k.dtype)
 
 
