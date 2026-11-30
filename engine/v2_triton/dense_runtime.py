@@ -246,8 +246,12 @@ class DenseRuntime(BaseCartridgeRuntime):
 
             emb_e = idx_map["token_embd.weight"]
             emb_raw = reader.read_numpy("token_embd.weight", np.uint8)
-            embd_cpu = dequant_embedding_blob(emb_e.kind, emb_raw, emb_e.rows, emb_e.cols, device="cuda").cpu().pin_memory()
+            embd_host = dequant_embedding_blob(emb_e.kind, emb_raw, emb_e.rows, emb_e.cols, device="cuda").cpu()
             torch.cuda.empty_cache()
+            try:
+                embd_cpu = embd_host.pin_memory()
+            except Exception:
+                embd_cpu = embd_host
 
             for e in reader.header.index:
                 name = e.name
@@ -695,9 +699,10 @@ class DenseRuntime(BaseCartridgeRuntime):
         ids = self.tok.encode(prompt)
         if not ids:
             ids = [0]
-        max_prompt = max(1, self.max_seq - max_tokens - 8)
+        max_prompt = max(1, self.max_seq - 32)
         if len(ids) > max_prompt:
             ids = ids[-max_prompt:]
+        max_tokens = min(int(max_tokens), max(1, self.max_seq - len(ids) - 2))
 
         last_logits = self.prefill_chunked(ids, start_pos=0, chunk_size=2048)
         seen_ids: List[int] = list(ids)

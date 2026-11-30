@@ -565,9 +565,10 @@ class MoERuntime(BaseCartridgeRuntime):
         ids = self.tok.encode(prompt)
         if not ids:
             ids = [0]
-        max_prompt = max(1, self.max_seq - max_tokens - 8)
+        max_prompt = max(1, self.max_seq - 32)
         if len(ids) > max_prompt:
             ids = ids[-max_prompt:]
+        max_tokens = min(int(max_tokens), max(1, self.max_seq - len(ids) - 2))
 
         last_logits = self.prefill_chunked(ids, start_pos=0, chunk_size=512)
         next_tok = sample_next_token(last_logits, temp=temp, top_p=top_p, top_k=top_k)
