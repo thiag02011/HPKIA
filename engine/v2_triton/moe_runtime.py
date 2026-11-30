@@ -21,6 +21,7 @@ import torch.nn.functional as F
 import triton
 
 from .contracts import BaseCartridgeRuntime, HPKIAMeta
+from .env_check import ensure_supported_platform
 from .dense_runtime import negotiate_max_seq, sample_next_token
 from .format import (
     GGUFBPE,
@@ -75,8 +76,10 @@ class MoERuntime(BaseCartridgeRuntime):
         prefill_mode: str = "auto",
         dyn_thresh: Union[str, float] = "auto",
         verbose: bool = True,
+        allow_unsupported: bool = False,
     ):
         self.verbose = verbose
+        self.allow_unsupported = allow_unsupported
         self.hpkia_path: Optional[str] = None
         self.meta: Optional[HPKIAMeta] = None
         self.max_seq: int = 0
@@ -104,6 +107,18 @@ class MoERuntime(BaseCartridgeRuntime):
     ) -> "MoERuntime":
         if not torch.cuda.is_available():
             raise RuntimeError("MoERuntime requires a CUDA/ROCm GPU.")
+        sys_env = ensure_supported_platform(allow_unsupported=self.allow_unsupported)
+        if self.verbose:
+            print(
+                f"System: {sys_env.os_name} ({sys_env.cpu_arch}) | CPU={sys_env.cpu_name} ({sys_env.cpu_cores}c) | "
+                f"RAM={sys_env.ram_total_mb:.0f} MB | GPU={sys_env.gpu_name} [{sys_env.backend}] | policy={sys_env.support_status}",
+                flush=True,
+            )
+            if sys_env.support_status == "rocm_linux_experimental":
+                print(
+                    "[WARNING] AMD ROCm (Linux): MoE uses float8_e4m3fn weights on Attn/SharedExp/lm_head; RDNA3 requires INT8 fallback.",
+                    flush=True,
+                )
 
         t0 = time.time()
         self.hpkia_path = str(path)

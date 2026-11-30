@@ -27,6 +27,7 @@ from .contracts import (
     WDDM_SAFE_RESERVE_MB,
 )
 from .converter import quantize_attn_fp8
+from .env_check import ensure_supported_platform
 from .format import (
     GGUFBPE,
     HPKIAReader,
@@ -136,8 +137,10 @@ class DenseRuntime(BaseCartridgeRuntime):
         kv_fp8: bool = True,
         prefill_mode: str = "auto",
         verbose: bool = True,
+        allow_unsupported: bool = False,
     ):
         self.verbose = verbose
+        self.allow_unsupported = allow_unsupported
         self.hpkia_path: Optional[str] = None
         self.meta: Optional[HPKIAMeta] = None
         self.prefill_mode: str = "Full"
@@ -161,6 +164,18 @@ class DenseRuntime(BaseCartridgeRuntime):
     ) -> "DenseRuntime":
         if not torch.cuda.is_available():
             raise RuntimeError("DenseRuntime requires a CUDA/ROCm GPU.")
+        sys_env = ensure_supported_platform(allow_unsupported=self.allow_unsupported)
+        if self.verbose:
+            print(
+                f"System: {sys_env.os_name} ({sys_env.cpu_arch}) | CPU={sys_env.cpu_name} ({sys_env.cpu_cores}c) | "
+                f"RAM={sys_env.ram_total_mb:.0f} MB | GPU={sys_env.gpu_name} [{sys_env.backend}] | policy={sys_env.support_status}",
+                flush=True,
+            )
+            if sys_env.support_status == "rocm_linux_experimental" and kv_fp8:
+                print(
+                    "[WARNING] AMD ROCm (Linux): RDNA3 GPUs lack native FP8; pass --kv-dtype bf16 if FP8 fails.",
+                    flush=True,
+                )
 
         t0 = time.time()
         self.hpkia_path = str(path)

@@ -19,6 +19,7 @@ import numpy as np
 import torch
 import triton
 
+from .env_check import inspect_environment
 from .contracts import (
     BaseCartridgeRuntime,
     BenchmarkReportJSON,
@@ -318,6 +319,7 @@ class BenchmarkRunner(BenchmarkSuite):
             details["ruler8k"] = ruler_res
 
         st_post = runtime.stats()
+        sys_env = inspect_environment()
         report = BenchmarkReportJSON(
             hardware=HardwareReport(
                 gpu_name=str(st_post.get("gpu_name", "Unknown")),
@@ -327,6 +329,13 @@ class BenchmarkRunner(BenchmarkSuite):
                 platform=platform.platform(),
                 torch_version=str(torch.__version__),
                 triton_version=str(triton.__version__),
+                cpu_name=sys_env.cpu_name,
+                cpu_arch=sys_env.cpu_arch,
+                cpu_cores=sys_env.cpu_cores,
+                ram_total_mb=sys_env.ram_total_mb,
+                gpu_vendor=sys_env.gpu_vendor,
+                backend=sys_env.backend,
+                support_status=sys_env.support_status,
             ),
             cartridge=CartridgeReport(
                 file=str(st_post.get("file", "")),

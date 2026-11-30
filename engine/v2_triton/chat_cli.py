@@ -27,6 +27,7 @@ def load_runtime(
     prefill_mode: str = "auto",
     dyn_thresh: Union[str, float] = "auto",
     verbose: bool = True,
+    allow_unsupported: bool = False,
 ) -> BaseCartridgeRuntime:
     """Factory that inspects only the `.hpkia` JSON header and instantiates DenseRuntime or MoERuntime."""
     header, _ = read_hpkia_header(path)
@@ -38,6 +39,7 @@ def load_runtime(
             prefill_mode=prefill_mode,
             dyn_thresh=dyn_thresh,
             verbose=verbose,
+            allow_unsupported=allow_unsupported,
         )
     return DenseRuntime(
         hpkia_path=path,
@@ -45,6 +47,7 @@ def load_runtime(
         kv_fp8=kv_fp8,
         prefill_mode=prefill_mode,
         verbose=verbose,
+        allow_unsupported=allow_unsupported,
     )
 
 

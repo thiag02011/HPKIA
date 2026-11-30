@@ -260,6 +260,13 @@ class HardwareReport:
     platform: str = ""
     torch_version: str = ""
     triton_version: str = ""
+    cpu_name: str = ""
+    cpu_arch: str = ""
+    cpu_cores: int = 0
+    ram_total_mb: float = 0.0
+    gpu_vendor: str = ""
+    backend: str = ""
+    support_status: str = ""
 
 
 @dataclass

@@ -11,6 +11,7 @@ from .bench_json import BenchmarkRunner
 from .chat_cli import DEFAULT_SYSTEM_PROMPT, load_runtime, run_chat_cli
 from .converter import convert_to_hpkia, repack_legacy_moe_pickle_to_binary
 from .distiller import distill_hpkia
+from .env_check import format_doctor_report, inspect_environment
 from .format import read_hpkia_header
 
 
@@ -104,6 +105,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_rep.add_argument("--out", "-o", required=True, help="Output pure binary .hpkia path")
     p_rep.add_argument("--gguf", default=None, help="Optional GGUF path to embed tokenizer vocab/merges")
     p_rep.add_argument("--kd-steps", type=int, default=0, help="Record kd_steps in binary header")
+
+    # doctor
+    p_doc = sub.add_parser("doctor", help="Check CPU, RAM, GPU, OS/architecture policy and Python/Triton deps")
+    p_doc.add_argument("--json", action="store_true", help="Print full environment diagnostics as JSON")
+    p_doc.add_argument("--allow-unsupported", action="store_true", help="Do not fail exit code on unsupported arch/OS")
 
     return parser
 
@@ -211,6 +217,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         )
         print(json.dumps(res, indent=2))
         return 0
+
+    if args.command == "doctor":
+        env = inspect_environment()
+        if args.json:
+            print(json.dumps(env.to_dict(), indent=2))
+        else:
+            print(format_doctor_report(env))
+        if env.supported or args.allow_unsupported:
+            return 0
+        return 1
 
     return 1
 
