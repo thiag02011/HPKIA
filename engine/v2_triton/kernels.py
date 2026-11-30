@@ -6,6 +6,8 @@
 # You may obtain a copy of the License at
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Original repository: https://github.com/thiag02011/HPKIA
 
 """Self-contained Triton GPU kernels for HPKIA v2.0 (Dense Qwen2/Qwen3 & Asymmetric MoE).
 

@@ -6,6 +6,8 @@
 # You may obtain a copy of the License at
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Original repository: https://github.com/thiag02011/HPKIA
 
 """Core data models, JSON Schema validation, and internal interfaces for HPKIA v2.0.
 

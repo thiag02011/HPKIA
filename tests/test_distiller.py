@@ -6,6 +6,8 @@
 # You may obtain a copy of the License at
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Original repository: https://github.com/thiag02011/HPKIA
 
 """Phase 2 TDD Tests: Distiller (Auto --train-from, V11 GPTQ-RVQ, V12 KD Dense Qwen3 & MoE)."""
 

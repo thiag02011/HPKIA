@@ -6,6 +6,8 @@
 # You may obtain a copy of the License at
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Original repository: https://github.com/thiag02011/HPKIA
 
 """Phase 1 TDD Tests: Schemas, Contracts, Pure Binary HPKIA Container, GGUF Parser & Mocks."""
 

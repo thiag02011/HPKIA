@@ -6,6 +6,8 @@
 # You may obtain a copy of the License at
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Original repository: https://github.com/thiag02011/HPKIA
 
 """Phase 3 TDD Tests: Hardware-Aware Pure-Binary MoERuntime (Zero Pickle, Auto dyn0 Post-KD)."""
 

@@ -6,6 +6,8 @@
 # You may obtain a copy of the License at
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Original repository: https://github.com/thiag02011/HPKIA
 
 """HPKIA v2.0 Hardware-Aware Asymmetric MoE Runtime (Qwen1.5-MoE / Qwen2MoE).
 

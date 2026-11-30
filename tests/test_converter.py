@@ -6,6 +6,8 @@
 # You may obtain a copy of the License at
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Original repository: https://github.com/thiag02011/HPKIA
 
 """Phase 2 TDD Tests: Converter (Local/HF/Ollama, Dense Qwen2/Qwen3, Pure Binary MoE)."""
 

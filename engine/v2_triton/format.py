@@ -6,6 +6,8 @@
 # You may obtain a copy of the License at
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Original repository: https://github.com/thiag02011/HPKIA
 
 """HPKIA v2.0 binary container (mmap-friendly, zero-pickle), GGUF parser/dequantizer,
 and GPT-2 BPE tokenizer.
