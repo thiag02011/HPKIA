@@ -141,12 +141,25 @@ class ChatSession:
             if im_end_id is not None and meta.eos_token_id == im_end_id:
                 arch = "qwen2"
         self.history.append({"role": "user", "content": user_text})
+        # Turn-level sliding window: always preserve system_prompt, drop oldest (user, assistant) pairs
+        max_seq = int(st.get("max_seq", 2048) or 2048)
+        prompt_budget = max(32, max_seq - min(self.max_tokens, max_seq // 2) - 8)
         prompt = format_chatml_prompt(
             self.history,
             system_prompt=self.system_prompt,
             arch=arch,
             thinking=self.thinking,
         )
+        if tok is not None:
+            while len(self.history) > 2 and len(tok.encode(prompt)) > prompt_budget:
+                # Drop oldest (user, assistant) pair
+                del self.history[:2]
+                prompt = format_chatml_prompt(
+                    self.history,
+                    system_prompt=self.system_prompt,
+                    arch=arch,
+                    thinking=self.thinking,
+                )
 
         reply_chunks: List[str] = []
         self._emit("Assistant: ")

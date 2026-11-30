@@ -540,10 +540,12 @@ def precompute_moe_teacher_fp16(
 def save_kd_hpkia_dense(
     src_path: str, dst_path: str, cb_map: Dict[str, List[torch.nn.Parameter]], kd_steps_added: int
 ) -> None:
+    same_file = os.path.abspath(src_path) == os.path.abspath(dst_path)
+    target_path = f"{dst_path}.kd_staging" if same_file else dst_path
     with HPKIAReader(src_path, use_mmap=False) as reader:
         new_meta = HPKIAMeta.from_dict(reader.header.meta.to_dict())
         new_meta.kd_steps = int(new_meta.kd_steps) + int(kd_steps_added)
-        with HPKIAWriter(dst_path, new_meta) as writer:
+        with HPKIAWriter(target_path, new_meta) as writer:
             for e in reader.header.index:
                 raw = reader.read_bytes(e.name)
                 if ".tl" in e.name or ".th" in e.name:
@@ -556,21 +558,27 @@ def save_kd_hpkia_dense(
                         else:
                             raw = cb_bf16[:, 4:8].contiguous().view(torch.int64).squeeze(-1).cpu().numpy().tobytes()
                 writer.write_blob(e.name, e.kind, e.rows, e.cols, raw, shape=e.shape, dtype=e.dtype)
+    if same_file:
+        os.replace(target_path, dst_path)
 
 
 def save_kd_hpkia_moe(
     src_path: str, dst_path: str, cb_map: Dict[str, torch.nn.Parameter], kd_steps_added: int
 ) -> None:
+    same_file = os.path.abspath(src_path) == os.path.abspath(dst_path)
+    target_path = f"{dst_path}.kd_staging" if same_file else dst_path
     with HPKIAReader(src_path, use_mmap=False) as reader:
         new_meta = HPKIAMeta.from_dict(reader.header.meta.to_dict())
         new_meta.kd_steps = int(new_meta.kd_steps) + int(kd_steps_added)
-        with HPKIAWriter(dst_path, new_meta) as writer:
+        with HPKIAWriter(target_path, new_meta) as writer:
             for e in reader.header.index:
                 raw = reader.read_bytes(e.name)
                 if e.name in cb_map:
                     cb_bf16 = cb_map[e.name].detach().to(torch.bfloat16).contiguous().cpu()
                     raw = cb_bf16.view(torch.uint16).numpy().tobytes()
                 writer.write_blob(e.name, e.kind, e.rows, e.cols, raw, shape=e.shape, dtype=e.dtype)
+    if same_file:
+        os.replace(target_path, dst_path)
 
 
 # ---------------------------------------------------------------------------

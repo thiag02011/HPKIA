@@ -372,6 +372,16 @@ class BaseCartridgeRuntime(ABC):
     def stats(self) -> Dict[str, Any]:
         """Returns runtime hardware, cartridge, VRAM, prefill mode, and last throughput metrics."""
 
+    def close(self) -> None:
+        """Releases GPU buffers, CUDAGraphs, and pinned host memory."""
+        return None
+
+    def __enter__(self) -> "BaseCartridgeRuntime":
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        self.close()
+
 
 class OptimizerStage(ABC):
     """Contract for modular conversion / quantization / distillation stages."""

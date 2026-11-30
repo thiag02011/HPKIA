@@ -78,3 +78,18 @@ Registro incremental da engenharia, refatoração modular e validação TDD da v
 | **RNF-01 (Zero DB / Daemons)** | ✅ | Apenas Python 3.12 + PyTorch + Triton + NumPy + `huggingface_hub` (validador JSON Schema nativo) |
 | **RNF-03 (Equivalência `Chunk512`)** | ✅ | Validado em GPU real (`verify_chunk512_equivalence`: `CosSim >= 0,9998`) |
 | **RNF-04 (Binário Puro Zero Pickle)** | ✅ | `format.py` (`HPKIAWriter`/`HPKIAReader` `mmap`, inclusive MoE + `repack-moe`) |
+
+---
+
+## Fase 6 — Hardening de QA e Testes TDD de Regressão (`test_qa_edgecases.py`)
+
+**Objetivo:** Cobrir edge cases de memória/VRAM, integridade binária, estabilidade numérica, janelas de chat longas e isolamento de execução.
+
+**Correções aplicadas:**
+- **Integridade Binária & BPE (`format.py`):** validação de truncamento de header/payload em `read_hpkia_header` (`ValueError` claro em arquivos corrompidos) e limite `max_cache_size=65536` no cache do `GGUFBPE`.
+- **Ciclo de Vida de VRAM (`contracts.py`, `dense_runtime.py`, `moe_runtime.py`):** adição de `close()` + context manager (`with ... as rt:`) liberando `CUDAGraph`, KV-Cache e `torch.cuda.empty_cache()`; captura *lazy* de `graph_solo` no `MoERuntime` (evitando capturar `graph_draft` e `graph_m4` sem necessidade); guarda anti-OOM em `verify_chunk512_equivalence`.
+- **Estabilidade Numérica & Alinhamento (`dense_runtime.py`, `converter.py`, `distiller.py`):** sanitização `nan_to_num` em `sample_next_token`, validação explícita `% 128 == 0` no MoE/Dense e salvamento atômico com staging em `save_kd_hpkia_dense`/`save_kd_hpkia_moe` para suportar `src == out` no Windows sem `PermissionError`.
+- **Chat CLI & Benchmark (`chat_cli.py`, `bench_json.py`):** janela deslizante por turnos preservando sempre `system_prompt` e execução isolada de `run_humaneval_code` em `tempfile.gettempdir()`.
+- **Suíte TDD:** `tests/test_qa_edgecases.py` (**9 testes de regressão QA**).
+
+**Validação final:** `python -m unittest discover -s tests -t . -v` → **46/46 OK** (`53,17s`).

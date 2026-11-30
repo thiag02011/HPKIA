@@ -56,8 +56,14 @@ Jason started with 20 lollipops. Then he had 12 after giving some to Denny. So h
 
 
 def run_humaneval_code(code: str, timeout_s: float = 3.0) -> bool:
+    import tempfile
     try:
-        proc = subprocess.run([sys.executable, "-c", code], capture_output=True, timeout=timeout_s)
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True,
+            timeout=timeout_s,
+            cwd=tempfile.gettempdir(),
+        )
         return proc.returncode == 0
     except Exception:
         return False

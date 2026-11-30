@@ -110,17 +110,28 @@ class HPKIAWriter:
 
 def read_hpkia_header(path: Union[str, os.PathLike]) -> Tuple[HPKIAHeader, int]:
     """Reads and validates only the JSON header of a `.hpkia` cartridge without loading payload."""
+    file_size = os.path.getsize(path)
+    if file_size < 13:
+        raise ValueError(f"Truncated HPKIA file {path}: size {file_size} < 13 bytes")
     with open(path, "rb") as f:
         magic = f.read(5)
         if magic != HPKIA_MAGIC:
             raise ValueError(f"Invalid HPKIA magic in {path}: expected {HPKIA_MAGIC!r}, got {magic!r}")
         hlen = struct.unpack("<Q", f.read(8))[0]
+        if hlen == 0 or 13 + hlen > file_size:
+            raise ValueError(f"Corrupted/truncated HPKIA header in {path}: header_len={hlen}, file_size={file_size}")
         raw_hdr = json.loads(f.read(hlen).decode("utf-8"))
         data_offset = f.tell()
     # Ensure kd_steps exists for legacy v2 dense cartridges
     if "meta" in raw_hdr and "kd_steps" not in raw_hdr["meta"]:
         raw_hdr["meta"]["kd_steps"] = 0
     header = HPKIAHeader.from_dict(raw_hdr)
+    for e in header.index:
+        if data_offset + e.off + e.len > file_size:
+            raise ValueError(
+                f"Truncated HPKIA payload in {path}: tensor {e.name!r} "
+                f"(end={data_offset + e.off + e.len}) exceeds file_size={file_size}"
+            )
     return header, data_offset
 
 
@@ -551,7 +562,7 @@ class GGUFBPE:
 
     SPECIAL_RE = re.compile(r"(<\|im_start\|>|<\|im_end\|>|<\|endoftext\|>|<think>|</think>)")
 
-    def __init__(self, tokens: Sequence[str], merges: Sequence[str]):
+    def __init__(self, tokens: Sequence[str], merges: Sequence[str], max_cache_size: int = 65536):
         self.vocab: List[str] = list(tokens)
         self.tok2id: Dict[str, int] = {t: i for i, t in enumerate(self.vocab)}
         self.bpe_ranks: Dict[Tuple[str, str], int] = {}
@@ -562,6 +573,7 @@ class GGUFBPE:
         self.byte_encoder = self._bytes_to_unicode()
         self.byte_decoder = {v: k for k, v in self.byte_encoder.items()}
         self.pat = re.compile(r"""'s|'t|'re|'ve|'m|'ll|'d| ?\w+| ?\d+| ?[^\s\w]+|\s+(?!\S)|\s+""")
+        self.max_cache_size = max(1, int(max_cache_size))
         self.cache: Dict[str, Tuple[str, ...]] = {}
 
     @staticmethod
@@ -604,6 +616,8 @@ class GGUFBPE:
             word = tuple(new_word)
             if len(word) == 1:
                 break
+        if len(self.cache) >= self.max_cache_size:
+            self.cache.clear()
         self.cache[token] = word
         return word
 

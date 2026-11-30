@@ -833,6 +833,11 @@ def convert_moe_to_hpkia_binary(
     n_hot_eff = min(n_hot, n_experts)
     ge0_dims = t_infos["blk.0.ffn_gate_exps.weight"][0]
     moe_dim = int(ge0_dims[1])
+    if dim % 128 != 0 or shexp_dim % 128 != 0 or moe_dim % 128 != 0:
+        raise ValueError(
+            f"HPKIA v2.0 MoE FWHT128 requires dim, shexp_dim, and moe_dim to be multiples of 128, "
+            f"got dim={dim}, shexp_dim={shexp_dim}, moe_dim={moe_dim}"
+        )
 
     if verbose:
         print(

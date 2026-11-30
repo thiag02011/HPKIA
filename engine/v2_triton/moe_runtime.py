@@ -426,22 +426,35 @@ class MoERuntime(BaseCartridgeRuntime):
             self.lm_head_fp8, self.lm_head_sc, self.x_norm_m4, self.logits_m4, self.lm_head_fp8.shape[0], self.dim, BLOCK_K=256
         )
 
-    def ensure_graphs(self) -> None:
+    def ensure_solo_graph(self) -> None:
+        """Captures only the M=1 solo CUDAGraph (saves VRAM vs eagerly capturing draft + M=4)."""
         if self.graph_solo is not None:
+            return
+        self.pos_t.fill_(0)
+        warm_id = min(151644, self.token_embd.shape[0] - 1)
+        self.x.copy_(self.token_embd[warm_id].cuda())
+        for _ in range(2):
+            self._forward_m1(use_routed=True)
+        torch.cuda.synchronize()
+
+        self.graph_solo = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(self.graph_solo):
+            self._forward_m1(use_routed=True)
+        torch.cuda.synchronize()
+
+    def ensure_graphs(self) -> None:
+        """Captures solo, draft, and M=4 speculative CUDAGraphs."""
+        self.ensure_solo_graph()
+        if self.graph_draft is not None and self.graph_m4 is not None:
             return
         self.pos_t.fill_(0)
         warm_id = min(151644, self.token_embd.shape[0] - 1)
         self.x.copy_(self.token_embd[warm_id].cuda())
         self.x_m4.copy_(self.token_embd[torch.tensor([warm_id] * 4)].cuda())
         for _ in range(2):
-            self._forward_m1(use_routed=True)
             self._forward_m1(use_routed=False)
             self._forward_m4()
         torch.cuda.synchronize()
-
-        self.graph_solo = torch.cuda.CUDAGraph()
-        with torch.cuda.graph(self.graph_solo):
-            self._forward_m1(use_routed=True)
 
         self.graph_draft = torch.cuda.CUDAGraph()
         with torch.cuda.graph(self.graph_draft):
@@ -561,7 +574,7 @@ class MoERuntime(BaseCartridgeRuntime):
     ) -> Iterator[str]:
         if not self._loaded:
             raise RuntimeError("MoERuntime is not loaded. Call .load(path) first.")
-        self.ensure_graphs()
+        self.ensure_solo_graph()
         ids = self.tok.encode(prompt)
         if not ids:
             ids = [0]
@@ -704,6 +717,15 @@ class MoERuntime(BaseCartridgeRuntime):
             "last_tps": round(self._last_tps, 2),
             "last_tokens": self._last_tokens,
         }
+
+    def close(self) -> None:
+        """Releases CUDAGraphs, KV-Cache, layers, and pinned embeddings cleanly."""
+        self._loaded = False
+        for attr in ("graph_solo", "graph_draft", "graph_m4", "k_cache", "v_cache", "layers", "token_embd"):
+            if hasattr(self, attr):
+                setattr(self, attr, None)
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
 
 # Backward-compatible alias

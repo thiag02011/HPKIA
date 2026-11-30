@@ -161,15 +161,18 @@ def sample_next_token(
 ) -> int:
     """Samples next token ID from 1D logits (greedy when temp <= 0)."""
     adj_logits = apply_repetition_penalty(logits, seen_tokens=seen_tokens, penalty=repetition_penalty)
+    adj_logits = torch.nan_to_num(adj_logits.float(), nan=-1e9, posinf=1e4, neginf=-1e9)
     if temp <= 0.0:
         return int(torch.argmax(adj_logits).item())
 
-    scaled = adj_logits.float() / max(float(temp), 1e-5)
+    scaled = adj_logits / max(float(temp), 1e-5)
     if top_k > 0 and top_k < scaled.numel():
         top_vals, _ = torch.topk(scaled, top_k)
         scaled = scaled.masked_fill(scaled < top_vals[-1], float("-inf"))
 
     probs = F.softmax(scaled, dim=-1)
+    if not torch.isfinite(probs).all() or float(probs.sum().item()) <= 0.0:
+        return int(torch.argmax(adj_logits).item())
     if 0.0 < top_p < 1.0:
         sorted_probs, sorted_idx = torch.sort(probs, descending=True)
         cumsum = torch.cumsum(sorted_probs, dim=-1)
@@ -661,15 +664,22 @@ class DenseRuntime(BaseCartridgeRuntime):
         return last_logits
 
     @torch.no_grad()
-    def verify_chunk512_equivalence(self, seq_len: int = 32, chunk_n: Optional[int] = None) -> float:
-        """Measures Cosine Similarity between Full and Chunked prefill logits (RNF-03: >= 0.9998)."""
+    def verify_chunk512_equivalence(self, seq_len: int = 32, chunk_n: Optional[int] = None) -> Optional[float]:
+        """Measures Cosine Similarity between Full and Chunked prefill logits (RNF-03: >= 0.9998).
+
+        Returns None safely (without OOM) if free VRAM is insufficient for temporary Full scratchpad.
+        """
         vocab = self.embd_cpu.shape[0]
         ids = [int((i * 7 + 3) % vocab) for i in range(min(seq_len, self.max_seq - 2))]
         orig_chunk = self.dequant_chunk_n
         orig_scratch = self.w_scratch
 
-        # Ensure full scratch fits for comparison if VRAM permits
+        # OOM guard: check VRAM before allocating temporary Full scratchpad
         if orig_scratch.numel() < self.max_elems:
+            needed_mb = (self.max_elems * 2) / (1024 ** 2)
+            free_mb = torch.cuda.mem_get_info()[0] / (1024 ** 2)
+            if free_mb < needed_mb + 64.0:
+                return None
             temp_full = torch.empty(self.max_elems, device="cuda", dtype=torch.bfloat16)
             self.w_scratch = temp_full
         self.dequant_chunk_n = 0
@@ -866,6 +876,15 @@ class DenseRuntime(BaseCartridgeRuntime):
             "last_tps": round(self._last_tps, 2),
             "last_tokens": self._last_tokens,
         }
+
+    def close(self) -> None:
+        """Releases CUDAGraph, KV-Cache, scratchpad, and GPU weights cleanly."""
+        self._loaded = False
+        for attr in ("graph", "k_cache", "v_cache", "w_scratch", "norms", "objs", "lm_head", "embd_cpu"):
+            if hasattr(self, attr):
+                setattr(self, attr, None)
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
 
 # Backward-compatible alias
