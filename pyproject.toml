@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hpkia-v2"
+version = "2.0.0"
+description = "HPKIA v2.0 Open Reference Engine: Asymmetric FWHT128+RVQ Converter, In-GPU Distiller, Hardware-Aware Triton Runtime, Chat CLI & Benchmark JSON"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=1.26",
+    "torch>=2.5",
+    "triton>=3.0",
+    "huggingface_hub>=0.24",
+]
+
+[project.optional-dependencies]
+bench = ["datasets>=2.19"]
+
+[project.scripts]
+hpkia-v2 = "engine.v2_triton.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["engine*"]

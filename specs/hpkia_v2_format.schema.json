@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hpkia.dev/schemas/hpkia_v2_format.schema.json",
+  "title": "HPKIA v2.0 Binary Cartridge Header Schema",
+  "description": "Self-documented JSON header embedded after magic b'HPKIA' (5B) + header_len (uint64 LE, 8B). Pure binary, mmap-friendly, zero pickle (Dense and MoE).",
+  "type": "object",
+  "required": ["meta", "index"],
+  "additionalProperties": false,
+  "properties": {
+    "meta": {
+      "type": "object",
+      "required": [
+        "arch",
+        "profile",
+        "block_count",
+        "dim",
+        "ffn_dim",
+        "n_heads",
+        "n_kv",
+        "eps",
+        "rope_base",
+        "kd_steps",
+        "tokens",
+        "merges"
+      ],
+      "properties": {
+        "format_version": {
+          "type": "string",
+          "default": "2.0"
+        },
+        "arch": {
+          "type": "string",
+          "enum": ["qwen2", "qwen3", "qwen2moe"]
+        },
+        "profile": {
+          "type": "string",
+          "enum": ["p1", "p2", "p3a", "p3b", "p3b_plus", "p3c", "moe_asym", "v11_gptq"]
+        },
+        "block_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "dim": {
+          "type": "integer",
+          "minimum": 128
+        },
+        "ffn_dim": {
+          "type": "integer",
+          "minimum": 128
+        },
+        "n_heads": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "n_kv": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "eps": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "rope_base": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "kd_steps": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tokens": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "merges": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "expert_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "expert_used_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "moe_dim": {
+          "type": "integer",
+          "minimum": 128
+        },
+        "hot_expert_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "has_qk_norm": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true
+    },
+    "index": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name", "kind", "rows", "cols", "off", "len"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "f32",
+              "bf16",
+              "i32",
+              "u8",
+              "u16",
+              "fp8",
+              "gguf_0",
+              "gguf_1",
+              "gguf_6",
+              "gguf_8",
+              "gguf_12",
+              "gguf_14",
+              "rvq_g4_l2",
+              "rvq_g4_l3",
+              "rvq_g8_l2",
+              "rvq_g8_l3",
+              "rvq_g8_l4",
+              "moe_rvq_g8_asym",
+              "moe_rvq_g8_shexp"
+            ]
+          },
+          "rows": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "cols": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "off": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "len": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "shape": {
+            "type": "array",
+            "items": { "type": "integer", "minimum": 1 }
+          },
+          "dtype": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}
