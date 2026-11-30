@@ -52,6 +52,7 @@ python -m engine.v2_triton check modelo.gguf
 | **`p3b`** | `RVQ G=4, L=3` | `RVQ G=8, L=2` | `RVQ G=8, L=2` | ✅ (32 prompts) | Máxima compressão em `7B–14B` (menor tamanho em disco/VRAM). |
 | **`p3b_plus`** | `RVQ G=4, L=3` | `blk.0` em `G=8, L=4`; demais `G=8, L=2` | `RVQ G=8, L=4` | ✅ (32 prompts) | Igual ao `p3b`, reforçando camada 0 e `lm_head`. |
 | **`p3c`** *(padrão)* | `RVQ G=4, L=3` | `blk.0` `G=8, L=4`; `ffn_down` `L=3`; `gate/up` `L=2` | `RVQ G=8, L=4` | ✅ (32 prompts) | Melhor equilíbrio qualidade/VRAM para `14B` em 8 GB (`Qwen3-14B`). |
+| **`p3d`** | `GPTQ G=8, L=3` | `blk.0` `G=8, L=3`; demais `G=8, L=2` (Cholesky) | `RVQ G=8, L=3` | Hessiana | Compactação máxima em `14B` (`~4,40 GB`), liberando `8K KV BF16` em 8 GB WDDM (`32,3 tok/s`). |
 | **`v11_gptq`** | `FP8` / GPTQ-RVQ | `GPTQ-RVQ G=8, L=3` (Cholesky 128) | `RVQ` | Hessiana | Compensação GPTQ para modelos pequenos (`<= 3B`), base para `V12 KD`. |
 | **`moe_asym`** | `FP8` | `shexp` em `FP8`; *hot experts* `G=8, L=3`; *cold* `G=8, L=2` | `FP8` | ❌ | Exclusivo para `qwen2moe` (`Qwen1.5-MoE-A2.7B`). |
 
@@ -160,10 +161,23 @@ python -m engine.v2_triton repack-moe legado_moe.hpkia --out moe_bin.hpkia --ggu
 
 | Modelo / Perfil | Disco | Prefill (`512t`) | Decode (`M=1`) | Qualidade Validada |
 | :--- | :---: | :---: | :---: | :--- |
-| **`Qwen3-14B p3c`** *(sem KD)* | `5.839 MB` | **`0,82s–1,18s`** (`433–623 tok/s`) | **`16,68–17,28 tok/s`** (`2K KV`) | **`87,50%`** `HumanEval-40`, **`76,67%`** `GSM8K-30` |
+| **`Qwen3-14B p3c`** *(sem KD)* | `5.839 MB` | **`0,82s–1,18s`** (`433–623 tok/s`) | **`17,28–24,05 tok/s`** (`1K–2K KV`) | **`87,50%`** `HumanEval-40`, **`76,67%`** `GSM8K-30` |
+| **`Qwen3-14B p3d`** *(sem KD)* | **`4.401 MB`** | **`0,55s`** (`930,7 tok/s`) | **`32,29 tok/s`** (`2K KV BF16`) | **`85,00%`** `HumanEval-20`, **`53,33%`** `GSM8K-15` |
 | **`Qwen2.5-14B p3b`** | `5.419 MB` | `1,26s` (`405 tok/s`, `Chunk512`) | **`23,59 tok/s`** (`Solo`) | **`100,0%` (`12/12`)** no **`RULER 8K`** |
 | **`Qwen1.5-MoE-A2.7B KD50`** (`dyn0`) | `5.590 MB` | — | **`71,73 tok/s`** (`76,91` `dyn04`) | **`46,67%`** `GSM8K-30`, **`35,00%`** `HumanEval-40` |
-| **`Qwen2.5-3B v11_kd`** | `1.557 MB` | **`0,23s`** (`2.250 tok/s`) | **`67,65 tok/s`** | **`88,10%`** `Top-1`, **`43,33%`** `GSM8K-30` |
+| **`Qwen2.5-3B v11_kd`** | `1.557 MB` | **`0,21s`** (`2.451 tok/s`) | **`61,67–77,53 tok/s`** (`BF16`) | **`88,10%`** `Top-1`, **`43,33%`** `GSM8K-30` |
+
+### Testes Qualitativos via Chat CLI (Bateria de 6 Prompts)
+
+| Cartucho / Perfil | Config (`max_seq` / `KV`) | Decode (`tok/s`) | 1. Código | 2. Matemática | 3. Sanidade | 4. JSON sem `"a"` | 5. Agulha | 6. Thinking |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`Qwen2.5-3B p2`** | `8192` / `BF16` | **`46,0 – 59,2`** | ✅ Exato | ✅ `10` e `8` | ✅ `zero` | ⚠️ Usou `"Terra"`/`"Marte"` | ⚠️ `14mm` / `NBR 35x52` | — |
+| **`Hermes-3-Llama-3.2-3B p2`** *(de `Q8_0`)* | `8192` / `BF16` | **`57,7 – 58,7`** | ✅ Exato | ❌ Equação errada | ✅ Sem alucinar | ⚠️ Ordem / `"Terra"` | ⚠️ `14mm` / `NBR 35x52` | — |
+| **`Hermes-3-Llama-3.2-3B p3c`** *(de `Q4_K_M`)* | `8192` / `BF16` | `76,2 – 78,9` | ❌ Dupla perda | ❌ Dupla perda | ❌ Desviou | ❌ Quebrado | ❌ Misturou linhas | — |
+| **`Qwen2.5-7B p2`** | `8192` / `BF16` | **`29,5 – 30,1`** | ⚠️ `defaultdict` | ✅ `10` e `8` | ✅ `zero` | ⚠️ Usou `"Marte"` | ✅ `14mm` e `412` | — |
+| **`Qwen2.5-14B p3b`** | `256` (`auto`) / `FP8` | `16,7 – 26,2` | ⚠️ Cortou `256`t | ⚠️ Cortou `256`t | ✅ `zero` | ❌ `"terraia"` | ⚠️ `14mm` / `NBR` | — |
+| **`Qwen3-14B p3d`** *(sem KD)* | `8192` / `BF16` | **`29,2 – 31,1`** | ⚠️ Retornou `dict` | ✅ `10` e `8` | ✅ `zero` | ⚠️ 1 item (`Mercúrio`) | ✅ `14 mm` e `412` | ❌ Loop em inglês |
+| **`Qwen3-14B p3c`** *(sem KD)* | `1024` / `FP8` | **`22,9 – 24,1`** | ✅ Exato | ✅ `10` e `8` | ✅ `zero` | ⚠️ Usou `"Terra"`/`"Marte"` | ✅ `14 mm` e `412` | ✅ OFF: `quarta` / ⚠️ ON: `1024`t |
 
 > Mais detalhes técnicos em [`RELATORIO_FASES_HPKIA_V2.md`](RELATORIO_FASES_HPKIA_V2.md), [`docs/HPKIA_V2_ARQUITETURA_E_BENCHMARKS.md`](docs/HPKIA_V2_ARQUITETURA_E_BENCHMARKS.md) e [`docs/ESTRUTURA_ENGENHARIA_HPKIA_V2.md`](docs/ESTRUTURA_ENGENHARIA_HPKIA_V2.md).
 
