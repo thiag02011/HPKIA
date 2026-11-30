@@ -55,7 +55,7 @@ python -m engine.v2_triton check modelo.gguf
 | **`v11_gptq`** | `FP8` / GPTQ-RVQ | `GPTQ-RVQ G=8, L=3` (Cholesky 128) | `RVQ` | Hessiana | Compensação GPTQ para modelos pequenos (`<= 3B`), base para `V12 KD`. |
 | **`moe_asym`** | `FP8` | `shexp` em `FP8`; *hot experts* `G=8, L=3`; *cold* `G=8, L=2` | `FP8` | ❌ | Exclusivo para `qwen2moe` (`Qwen1.5-MoE-A2.7B`). |
 
-- **`G=4` vs. `G=8`:** `G=4` agrupa vetores de 4 elementos (`~2 bpw` em `L=2`, `~3 bpw` em `L=3`); `G=8` agrupa 8 elementos (`~1 bpw` por estágio), alcançando maior taxa de compressão.
+- **`G=4` vs. `G=8`:** cada estágio usa codebook de 256 centróides (8 bits por índice) + `rblk` (BF16 por bloco de 128). No `G=4` (4 pesos por índice) cada estágio custa **`2 bpw`** (`L=2` ≈ **`4,25 bpw`**, `L=3` ≈ **`6,125 bpw`**); no `G=8` (8 pesos por índice) cada estágio custa **`1 bpw`** (`L=2` ≈ **`2,125 bpw`**, `L=3` ≈ **`3,125 bpw`**), alcançando maior taxa de compressão.
 
 ---
 
