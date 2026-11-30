@@ -557,6 +557,7 @@ class MoERuntime(BaseCartridgeRuntime):
         top_p: float = 0.95,
         stop_strs: Optional[Sequence[str]] = None,
         top_k: int = 0,
+        repetition_penalty: float = 1.0,
     ) -> Iterator[str]:
         if not self._loaded:
             raise RuntimeError("MoERuntime is not loaded. Call .load(path) first.")

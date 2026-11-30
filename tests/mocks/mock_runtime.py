@@ -100,6 +100,7 @@ class MockCartridgeRuntime(BaseCartridgeRuntime):
         top_p: float = 0.95,
         stop_strs: Optional[Sequence[str]] = None,
         top_k: int = 0,
+        repetition_penalty: float = 1.0,
     ) -> Iterator[str]:
         self.prompts_seen.append(prompt)
         full_text = self._default_response(prompt)

@@ -1100,3 +1100,43 @@ def mha_sdpa_fp8_kernel(
             m_i = m_ij
 
     tl.store(out_ptr + m * (n_heads * head_dim) + h * head_dim + d_offs, (acc / l_i).to(tl.bfloat16))
+
+
+@triton.jit
+def gqa_sdpa_decode_kernel(
+    q_ptr, k_cache_ptr, v_cache_ptr, out_ptr, pos_ptr,
+    gqa_group: tl.constexpr, head_dim: tl.constexpr, max_seq: tl.constexpr,
+    SCALE: tl.constexpr, BLOCK_T: tl.constexpr,
+):
+    h = tl.program_id(0)
+    kv_h = h // gqa_group
+    pos = tl.load(pos_ptr)
+    kv_len = pos + 1
+    d_offs = tl.arange(0, head_dim)
+    q = tl.load(q_ptr + h * head_dim + d_offs).to(tl.float32) * SCALE
+
+    m_i = -1e9
+    l_i = 0.0
+    acc = tl.zeros((head_dim,), dtype=tl.float32)
+    t_offs = tl.arange(0, BLOCK_T)
+    kv_base = kv_h * max_seq * head_dim
+
+    start_t = 0
+    while start_t < kv_len:
+        ts = start_t + t_offs
+        t_mask = ts < kv_len
+        ptrs = kv_base + ts[:, None] * head_dim + d_offs[None, :]
+        k_tile = tl.load(k_cache_ptr + ptrs, mask=t_mask[:, None], other=0.0).to(tl.float32)
+        v_tile = tl.load(v_cache_ptr + ptrs, mask=t_mask[:, None], other=0.0).to(tl.float32)
+
+        scores = tl.sum(k_tile * q[None, :], axis=1)
+        scores = tl.where(t_mask, scores, -1e9)
+        m_ij = tl.maximum(m_i, tl.max(scores, axis=0))
+        p = tl.exp(scores - m_ij)
+        alpha = tl.exp(m_i - m_ij)
+        l_i = l_i * alpha + tl.sum(p, axis=0)
+        acc = acc * alpha + tl.sum(p[:, None] * v_tile, axis=0)
+        m_i = m_ij
+        start_t += BLOCK_T
+
+    tl.store(out_ptr + h * head_dim + d_offs, (acc / l_i).to(tl.bfloat16))

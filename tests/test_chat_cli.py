@@ -47,6 +47,7 @@ class TestChatCLI(unittest.TestCase):
         self.assertIn("HPKIA v2.0 Chat CLI", out)
         self.assertIn("Assistant: Hello from HPKIA v2 mock runtime!", out)
         self.assertIn("[17.28 tok/s | free=483 MB | prefill=Full]", out)
+        self.assertIn("Cache limpo.", out)
         self.assertIn("Stats: file=qwen3_14b_p3c.hpkia", out)
         self.assertIn("Qwen3 thinking mode: ON", out)
         self.assertIn("Conversation history cleared.", out)

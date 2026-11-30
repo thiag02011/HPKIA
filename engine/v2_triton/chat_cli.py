@@ -88,6 +88,8 @@ class ChatSession:
         temperature: float = 0.0,
         top_p: float = 0.95,
         top_k: int = 0,
+        repetition_penalty: float = 1.1,
+        single_turn: bool = True,
         thinking: bool = False,
         out_stream: Optional[TextIO] = None,
     ):
@@ -97,6 +99,8 @@ class ChatSession:
         self.temperature = float(temperature)
         self.top_p = float(top_p)
         self.top_k = int(top_k)
+        self.repetition_penalty = float(repetition_penalty)
+        self.single_turn = bool(single_turn)
         self.thinking = bool(thinking)
         self.out = out_stream if out_stream is not None else sys.stdout
         self.history: List[Dict[str, str]] = []
@@ -162,6 +166,7 @@ class ChatSession:
             top_p=self.top_p,
             top_k=self.top_k,
             stop_strs=["<|im_end|>", "<|endoftext|>"],
+            repetition_penalty=self.repetition_penalty,
         ):
             reply_chunks.append(chunk)
             self._emit(chunk)
@@ -169,6 +174,9 @@ class ChatSession:
         reply = "".join(reply_chunks).strip()
         self.history.append({"role": "assistant", "content": reply})
         self._emit(f"\n{self._format_stats_line()}\n")
+        if self.single_turn:
+            self.history.clear()
+            self._emit("Cache limpo.\n")
         return reply
 
     def run_repl(self, lines: Optional[Iterable[str]] = None) -> None:
@@ -218,6 +226,8 @@ def run_chat_cli(
     temperature: float = 0.0,
     top_p: float = 0.95,
     top_k: int = 0,
+    repetition_penalty: float = 1.1,
+    single_turn: bool = True,
     max_tokens: int = 512,
     thinking: bool = False,
     system_prompt: str = DEFAULT_SYSTEM_PROMPT,
@@ -236,6 +246,8 @@ def run_chat_cli(
         temperature=temperature,
         top_p=top_p,
         top_k=top_k,
+        repetition_penalty=repetition_penalty,
+        single_turn=single_turn,
         thinking=thinking,
     )
     session.run_repl()

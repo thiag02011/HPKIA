@@ -11,6 +11,7 @@ Implements RF-03, RNF-02, RNF-03, and BaseCartridgeRuntime:
 
 from __future__ import annotations
 
+import math
 import os
 import time
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, Union
@@ -40,6 +41,7 @@ from .kernels import (
     fp8_attn_matvec_kernel,
     fused_rmsnorm_fwht128_kernel,
     fwht128_bf16_kernel,
+    gqa_sdpa_decode_kernel,
     rvq_fused_gate_up_silu_l2_kernel,
     rvq_fused_gate_up_silu_l3_kernel,
     rvq_g8_dequant_bf16_any_kernel,
@@ -128,17 +130,41 @@ def negotiate_prefill_mode(
     raise ValueError(f"Unsupported prefill_mode {requested!r}. Expected 'auto', 'full', or 'chunk512'.")
 
 
+def apply_repetition_penalty(
+    logits: torch.Tensor,
+    seen_tokens: Optional[Sequence[int]] = None,
+    penalty: float = 1.0,
+) -> torch.Tensor:
+    """Applies HuggingFace-style repetition penalty to 1D logits."""
+    p = float(penalty)
+    if p == 1.0 or not seen_tokens:
+        return logits
+    out = logits.float().clone()
+    vocab = out.numel()
+    uniq = sorted({int(t) for t in seen_tokens if 0 <= int(t) < vocab})
+    if not uniq:
+        return out
+    idx = torch.tensor(uniq, device=out.device, dtype=torch.long)
+    vals = out.index_select(0, idx)
+    penalized = torch.where(vals < 0.0, vals * p, vals / p)
+    out.index_copy_(0, idx, penalized)
+    return out
+
+
 def sample_next_token(
     logits: torch.Tensor,
     temp: float = 0.0,
     top_p: float = 0.95,
     top_k: int = 0,
+    repetition_penalty: float = 1.0,
+    seen_tokens: Optional[Sequence[int]] = None,
 ) -> int:
     """Samples next token ID from 1D logits (greedy when temp <= 0)."""
+    adj_logits = apply_repetition_penalty(logits, seen_tokens=seen_tokens, penalty=repetition_penalty)
     if temp <= 0.0:
-        return int(torch.argmax(logits).item())
+        return int(torch.argmax(adj_logits).item())
 
-    scaled = logits.float() / max(float(temp), 1e-5)
+    scaled = adj_logits.float() / max(float(temp), 1e-5)
     if top_k > 0 and top_k < scaled.numel():
         top_vals, _ = torch.topk(scaled, top_k)
         scaled = scaled.masked_fill(scaled < top_vals[-1], float("-inf"))
@@ -342,6 +368,7 @@ class DenseRuntime(BaseCartridgeRuntime):
         kb = torch.empty(n_kv * head_dim, device="cuda", dtype=torch.float32)
         vb = torch.empty(n_kv * head_dim, device="cuda", dtype=torch.float32)
         ob = torch.empty(dim, device="cuda", dtype=torch.float32)
+        ao_buf = torch.empty((n_heads, head_dim), device="cuda", dtype=torch.bfloat16)
         ffn_mid = torch.empty(ffn_dim, device="cuda", dtype=torch.bfloat16)
         gb = torch.empty(ffn_dim, device="cuda", dtype=torch.float32)
         ub = torch.empty(ffn_dim, device="cuda", dtype=torch.float32)
@@ -371,6 +398,8 @@ class DenseRuntime(BaseCartridgeRuntime):
 
         attn_needs_fwht = objs["blk.0.attn_q.weight"]["kind"] != "fp8"
         bdim_d = triton.next_power_of_2(dim)
+        gqa_group = n_heads // n_kv
+        attn_scale = 1.0 / math.sqrt(head_dim)
 
         def decode_step(pos_t: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
             x = self.x_in
@@ -397,14 +426,22 @@ class DenseRuntime(BaseCartridgeRuntime):
                 if self.kv_fp8:
                     self.k_cache[i].view(torch.uint8).index_copy_(1, pos_t, k.clamp(-448.0, 448.0).to(torch.float8_e4m3fn).view(torch.uint8).view(n_kv, 1, head_dim))
                     self.v_cache[i].view(torch.uint8).index_copy_(1, pos_t, v.clamp(-448.0, 448.0).to(torch.float8_e4m3fn).view(torch.uint8).view(n_kv, 1, head_dim))
-                    kr = self.k_cache[i].to(torch.bfloat16).repeat_interleave(n_heads // n_kv, dim=0).unsqueeze(0)
-                    vr = self.v_cache[i].to(torch.bfloat16).repeat_interleave(n_heads // n_kv, dim=0).unsqueeze(0)
                 else:
                     self.k_cache[i].index_copy_(1, pos_t, k.view(n_kv, 1, head_dim))
                     self.v_cache[i].index_copy_(1, pos_t, v.view(n_kv, 1, head_dim))
-                    kr = self.k_cache[i].repeat_interleave(n_heads // n_kv, dim=0).unsqueeze(0)
-                    vr = self.v_cache[i].repeat_interleave(n_heads // n_kv, dim=0).unsqueeze(0)
-                ao = F.scaled_dot_product_attention(q, kr, vr, attn_mask=mask).view(dim)
+                gqa_sdpa_decode_kernel[(n_heads,)](
+                    q.contiguous(),
+                    self.k_cache[i],
+                    self.v_cache[i],
+                    ao_buf,
+                    pos_t,
+                    gqa_group,
+                    head_dim,
+                    resolved_max_seq,
+                    attn_scale,
+                    64,
+                )
+                ao = ao_buf.view(dim)
                 if attn_needs_fwht:
                     fwht128_bf16_kernel[(dim // 128,)](ao, x_rot_d)
                 run_lin(objs[f"{p}.attn_output.weight"], ao, x_rot_d, ob)
@@ -648,6 +685,7 @@ class DenseRuntime(BaseCartridgeRuntime):
         top_p: float = 0.95,
         stop_strs: Optional[Sequence[str]] = None,
         top_k: int = 0,
+        repetition_penalty: float = 1.0,
     ) -> Iterator[str]:
         if not self._loaded:
             raise RuntimeError("DenseRuntime is not loaded. Call .load(path) first.")
@@ -660,7 +698,15 @@ class DenseRuntime(BaseCartridgeRuntime):
             ids = ids[-max_prompt:]
 
         last_logits = self.prefill_chunked(ids, start_pos=0, chunk_size=2048)
-        first_tok = sample_next_token(last_logits, temp=temp, top_p=top_p, top_k=top_k)
+        seen_ids: List[int] = list(ids)
+        first_tok = sample_next_token(
+            last_logits,
+            temp=temp,
+            top_p=top_p,
+            top_k=top_k,
+            repetition_penalty=repetition_penalty,
+            seen_tokens=seen_ids,
+        )
 
         gen: List[int] = []
         emitted_len = 0
@@ -674,6 +720,7 @@ class DenseRuntime(BaseCartridgeRuntime):
             if next_tok in self.eos_ids:
                 break
             gen.append(next_tok)
+            seen_ids.append(next_tok)
             decoded = self.tok.decode(gen)
 
             hit_stop = False
@@ -701,10 +748,17 @@ class DenseRuntime(BaseCartridgeRuntime):
             self.pos_t.fill_(cur_p)
             self.mask[0, 0, 0, cur_p] = 0.0
             self.graph.replay()
-            if temp <= 0.0:
+            if temp <= 0.0 and float(repetition_penalty) == 1.0:
                 next_tok = int(self.out_tok.item())
             else:
-                next_tok = sample_next_token(self.logits_buf, temp=temp, top_p=top_p, top_k=top_k)
+                next_tok = sample_next_token(
+                    self.logits_buf,
+                    temp=temp,
+                    top_p=top_p,
+                    top_k=top_k,
+                    repetition_penalty=repetition_penalty,
+                    seen_tokens=seen_ids,
+                )
             cur_p += 1
 
         # Flush held-back characters if we didn't stop on a stop string

@@ -72,6 +72,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_chat.add_argument("--temperature", type=float, default=0.0)
     p_chat.add_argument("--top-p", type=float, default=0.95)
     p_chat.add_argument("--top-k", type=int, default=0)
+    p_chat.add_argument("--repetition-penalty", type=float, default=1.1, help="Repetition penalty (default: 1.1)")
+    p_chat.add_argument("--keep-history", action="store_true", help="Keep multi-turn history instead of clearing after each reply")
     p_chat.add_argument("--max-tokens", type=int, default=512)
     p_chat.add_argument("--thinking", action="store_true", help="Enable Qwen3 <think> reasoning mode")
     p_chat.add_argument("--system", default=DEFAULT_SYSTEM_PROMPT, help="System prompt")
@@ -165,6 +167,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             temperature=args.temperature,
             top_p=args.top_p,
             top_k=args.top_k,
+            repetition_penalty=args.repetition_penalty,
+            single_turn=not args.keep_history,
             max_tokens=args.max_tokens,
             thinking=args.thinking,
             system_prompt=args.system,
