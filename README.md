@@ -40,6 +40,25 @@ python -m engine.v2_triton check modelo.gguf
 
 ---
 
+## Perfis de Compressão (`--profile`)
+
+> **Regra prática de entrada:** converta sempre a partir de um GGUF **`Q8_0`**, **`BF16`** ou **`FP16`**. Comprimir um GGUF já `Q4_K_M` gera dupla perda de quantização.
+
+| Perfil | Atenção (`attn_*`) | FFN (`gate` / `up` / `down`) | `output.weight` | Calibração RMS | Quando usar |
+| :--- | :--- | :--- | :--- | :---: | :--- |
+| **`p2`** | `FP8` (E4M3) | `RVQ G=4, L=2` (`blk.0` em `L=3`) | `RVQ G=4, L=3` | ❌ | Modelos `0.5B–3B` e `Llama`: máxima velocidade e estabilidade sem calibração/KD. |
+| **`p1`** | `RVQ G=4, L=3` | `RVQ G=4, L=2` (`blk.0` em `L=3`) | `RVQ G=4, L=3` | ❌ | Variante `G=4` pura (sem `FP8` nos pesos de atenção). |
+| **`p3a`** | `RVQ G=4, L=3` | `RVQ G=8, L=3` | `RVQ G=8, L=3` | ❌ | `G=8` uniforme em 3 estágios sem etapa de calibração. |
+| **`p3b`** | `RVQ G=4, L=3` | `RVQ G=8, L=2` | `RVQ G=8, L=2` | ✅ (32 prompts) | Máxima compressão em `7B–14B` (menor tamanho em disco/VRAM). |
+| **`p3b_plus`** | `RVQ G=4, L=3` | `blk.0` em `G=8, L=4`; demais `G=8, L=2` | `RVQ G=8, L=4` | ✅ (32 prompts) | Igual ao `p3b`, reforçando camada 0 e `lm_head`. |
+| **`p3c`** *(padrão)* | `RVQ G=4, L=3` | `blk.0` `G=8, L=4`; `ffn_down` `L=3`; `gate/up` `L=2` | `RVQ G=8, L=4` | ✅ (32 prompts) | Melhor equilíbrio qualidade/VRAM para `14B` em 8 GB (`Qwen3-14B`). |
+| **`v11_gptq`** | `FP8` / GPTQ-RVQ | `GPTQ-RVQ G=8, L=3` (Cholesky 128) | `RVQ` | Hessiana | Compensação GPTQ para modelos pequenos (`<= 3B`), base para `V12 KD`. |
+| **`moe_asym`** | `FP8` | `shexp` em `FP8`; *hot experts* `G=8, L=3`; *cold* `G=8, L=2` | `FP8` | ❌ | Exclusivo para `qwen2moe` (`Qwen1.5-MoE-A2.7B`). |
+
+- **`G=4` vs. `G=8`:** `G=4` agrupa vetores de 4 elementos (`~2 bpw` em `L=2`, `~3 bpw` em `L=3`); `G=8` agrupa 8 elementos (`~1 bpw` por estágio), alcançando maior taxa de compressão.
+
+---
+
 ## Instalação e Dependências
 
 > **Importante:** Instale primeiro o **PyTorch com suporte a GPU** (o `pip install torch` padrão do PyPI pode instalar versão somente CPU) e, no Windows, instale **`triton-windows`** em vez de `triton`.
