@@ -23,6 +23,7 @@ from .converter import (
     encode_vq_chunked,
     gpu_kmeans,
     quantize_attn_fp8,
+    resolve_gguf_head_dim,
     resolve_model_source,
 )
 from .format import (
@@ -117,8 +118,9 @@ def collect_hessians_rot(
     dim = int(meta[f"{arch}.embedding_length"])
     ffn_dim = int(meta[f"{arch}.feed_forward_length"])
     n_heads = int(meta[f"{arch}.attention.head_count"])
-    n_kv = int(meta[f"{arch}.attention.head_count_kv"])
-    head_dim = dim // n_heads
+    n_kv = int(meta.get(f"{arch}.attention.head_count_kv", n_heads))
+    head_dim = resolve_gguf_head_dim(meta, t_infos, arch)
+    q_dim = n_heads * head_dim
     eps = float(meta[f"{arch}.attention.layer_norm_rms_epsilon"])
     rope_base = float(meta[f"{arch}.rope.freq_base"])
     tok = GGUFBPE(meta["tokenizer.ggml.tokens"], meta["tokenizer.ggml.merges"])
@@ -179,7 +181,7 @@ def collect_hessians_rot(
                 q, k = apply_rope(q, k, cos, sin)
                 ao = F.scaled_dot_product_attention(
                     q, k.repeat_interleave(n_heads // n_kv, 1), v.repeat_interleave(n_heads // n_kv, 1), attn_mask=causal
-                ).transpose(1, 2).contiguous().view(seq_len, dim)
+                ).transpose(1, 2).contiguous().view(seq_len, q_dim)
                 H = H + F.linear(ao, wo)
                 hf = rms_b(H, fn)
                 xr_f = apply_fwht_blocks(hf.float(), h128_dev)
@@ -359,8 +361,9 @@ def precompute_dense_teacher_fp16(
     n_layers = int(meta[f"{arch}.block_count"])
     dim = int(meta[f"{arch}.embedding_length"])
     n_heads = int(meta[f"{arch}.attention.head_count"])
-    n_kv = int(meta[f"{arch}.attention.head_count_kv"])
-    head_dim = dim // n_heads
+    n_kv = int(meta.get(f"{arch}.attention.head_count_kv", n_heads))
+    head_dim = resolve_gguf_head_dim(meta, t_infos, arch)
+    q_dim = n_heads * head_dim
     eps = float(meta[f"{arch}.attention.layer_norm_rms_epsilon"])
     rope_base = float(meta[f"{arch}.rope.freq_base"])
 
@@ -409,7 +412,7 @@ def precompute_dense_teacher_fp16(
             q, k = apply_rope(q, k, cos, sin)
             ao = F.scaled_dot_product_attention(
                 q, k.repeat_interleave(n_heads // n_kv, dim=1), v.repeat_interleave(n_heads // n_kv, dim=1), attn_mask=causal
-            ).transpose(1, 2).contiguous().view(B, S, dim)
+            ).transpose(1, 2).contiguous().view(B, S, q_dim)
             H = H + F.linear(ao, wo)
             del an, wq, wk, wv, wo, bq, bk, bv, qn, kn, hn, q, k, v, ao
 
@@ -444,7 +447,7 @@ def precompute_moe_teacher_fp16(
     n_layers = int(meta[f"{arch}.block_count"])
     dim = int(meta[f"{arch}.embedding_length"])
     n_heads = int(meta[f"{arch}.attention.head_count"])
-    head_dim = dim // n_heads
+    head_dim = resolve_gguf_head_dim(meta, t_infos, arch)
     n_experts = int(meta[f"{arch}.expert_count"])
     top_k = int(meta[f"{arch}.expert_used_count"])
     eps = float(meta[f"{arch}.attention.layer_norm_rms_epsilon"])
@@ -670,7 +673,8 @@ def distill_dense_v12_kd(
 
     n_layers = meta.block_count
     dim, n_heads, n_kv = meta.dim, meta.n_heads, meta.n_kv
-    head_dim = dim // n_heads
+    head_dim = meta.head_dim or (objs["blk.0.attn_q.weight"]["rows"] // n_heads)
+    q_dim = n_heads * head_dim
     eps, rope_base = meta.eps, meta.rope_base
     attn_needs_fwht = objs["blk.0.attn_q.weight"]["kind"] != "fp8"
     h128_bf16 = make_hadamard_matrix(128, device=dev).to(torch.bfloat16)
@@ -799,7 +803,7 @@ def distill_dense_v12_kd(
         q, k = apply_rope(q, k, cos, sin)
         ao = F.scaled_dot_product_attention(
             q, k.repeat_interleave(n_heads // n_kv, 1), v.repeat_interleave(n_heads // n_kv, 1), attn_mask=att_m
-        ).transpose(1, 2).contiguous().view(sl, dim)
+        ).transpose(1, 2).contiguous().view(sl, q_dim)
         aor = fwht_b(ao, sl) if attn_needs_fwht else ao
         H_mid = H_in + static_lin(f"{p}.attn_output.weight", ao, aor)
 
@@ -920,7 +924,7 @@ def distill_moe_v12_kd(
 
     n_layers = meta.block_count
     dim, n_heads = meta.dim, meta.n_heads
-    head_dim = dim // n_heads
+    head_dim = meta.head_dim or (dim // n_heads)
     n_experts = int(meta.expert_count or 60)
     top_k = int(meta.expert_used_count or 4)
     eps, rope_theta = meta.eps, meta.rope_base

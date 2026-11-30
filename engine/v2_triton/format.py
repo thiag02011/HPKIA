@@ -619,3 +619,54 @@ class GGUFBPE:
         if extra_eos_id is not None and int(extra_eos_id) >= 0:
             eos.add(int(extra_eos_id))
         return eos
+
+
+def format_prompt_for_arch(
+    history: List[Dict[str, str]],
+    system_prompt: str = "",
+    arch: str = "qwen2",
+    thinking: bool = False,
+) -> str:
+    """Renders chat history using the prompt template for `arch` (Qwen ChatML, Llama 3, or Mistral)."""
+    if arch == "llama":
+        parts: List[str] = ["<|begin_of_text|>"]
+        if system_prompt:
+            parts.append(f"<|start_header_id|>system<|end_header_id|>\n\n{system_prompt}<|eot_id|>")
+        for msg in history:
+            parts.append(f"<|start_header_id|>{msg['role']}<|end_header_id|>\n\n{msg['content']}<|eot_id|>")
+        parts.append("<|start_header_id|>assistant<|end_header_id|>\n\n")
+        return "".join(parts)
+
+    if arch == "mistral":
+        parts = ["<s>"]
+        first_user = True
+        for msg in history:
+            role = msg["role"]
+            content = msg["content"]
+            if role == "user":
+                if first_user and system_prompt:
+                    parts.append(f"[INST] {system_prompt}\n\n{content} [/INST]")
+                else:
+                    parts.append(f"[INST] {content} [/INST]")
+                first_user = False
+            elif role == "assistant":
+                parts.append(f" {content}</s>")
+        return "".join(parts)
+
+    parts = []
+    if system_prompt:
+        parts.append(f"<|im_start|>system\n{system_prompt}<|im_end|>\n")
+
+    for i, msg in enumerate(history):
+        role = msg["role"]
+        content = msg["content"]
+        if arch == "qwen3" and role == "user" and i == len(history) - 1 and not thinking:
+            if "/no_think" not in content:
+                content = f"{content} /no_think"
+        parts.append(f"<|im_start|>{role}\n{content}<|im_end|>\n")
+
+    if arch == "qwen3" and not thinking:
+        parts.append("<|im_start|>assistant\n<think>\n\n</think>\n")
+    else:
+        parts.append("<|im_start|>assistant\n")
+    return "".join(parts)

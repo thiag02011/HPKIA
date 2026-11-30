@@ -20,6 +20,7 @@ import torch
 import triton
 
 from .env_check import inspect_environment
+from .format import format_prompt_for_arch
 from .contracts import (
     BaseCartridgeRuntime,
     BenchmarkReportJSON,
@@ -75,6 +76,7 @@ def eval_humaneval_chatml(
     limit: int = 40,
     items: Optional[Sequence[Dict[str, Any]]] = None,
     max_tokens: int = 160,
+    arch: str = "qwen2",
     verbose: bool = True,
 ) -> Dict[str, Any]:
     if items is None:
@@ -86,12 +88,13 @@ def eval_humaneval_chatml(
 
     passed = 0
     t0 = time.time()
-    stops = ["```", "<|im_end|>", "<|endoftext|>", "\ndef ", "\nclass ", "\nif __name__"]
+    stops = ["```", "<|im_end|>", "<|endoftext|>", "<|eot_id|>", "<|end_of_text|>", "</s>", "\ndef ", "\nclass ", "\nif __name__"]
     for idx, ex in enumerate(ds):
-        prompt_chat = (
-            "<|im_start|>user\nComplete the following Python function. Return only the function body continuation.\n"
-            f"```python\n{ex['prompt']}```<|im_end|>\n<|im_start|>assistant\n```python\n{ex['prompt']}"
+        user_msg = (
+            "Complete the following Python function. Return only the function body continuation.\n"
+            f"```python\n{ex['prompt']}```"
         )
+        prompt_chat = format_prompt_for_arch([{"role": "user", "content": user_msg}], system_prompt="", arch=arch) + f"```python\n{ex['prompt']}"
         comp = gen_fn(prompt_chat, max_tokens, stops)
         full_code = ex["prompt"] + comp + "\n" + ex["test"] + f"\ncheck({ex['entry_point']})\n"
         if run_humaneval_code(full_code):
@@ -145,7 +148,7 @@ def eval_gsm8k(
 
 
 def build_ruler_8k_samples(
-    tok: Any, target_tokens: int = 7600, n_multi_key: int = 6, n_var_track: int = 6
+    tok: Any, target_tokens: int = 7600, n_multi_key: int = 6, n_var_track: int = 6, arch: str = "qwen2"
 ) -> List[Tuple[str, str, str]]:
     filler = (
         "The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again. "
@@ -165,9 +168,18 @@ def build_ruler_8k_samples(
             pos = (j * 3) % len(chunks)
             chunks[pos] += f" Special magic number for {keys[j]} is: {vals[j]}. "
         ctx = " ".join(chunks)
-        prompt = (
-            f"<|im_start|>user\nRead the following text carefully and find the magic number for {keys[target_j]}.\n\n"
-            f"{ctx}\n\nWhat is the special magic number for {keys[target_j]}? Answer with only the number.<|im_end|>\n<|im_start|>assistant\n"
+        prompt = format_prompt_for_arch(
+            [
+                {
+                    "role": "user",
+                    "content": (
+                        f"Read the following text carefully and find the magic number for {keys[target_j]}.\n\n"
+                        f"{ctx}\n\nWhat is the special magic number for {keys[target_j]}? Answer with only the number."
+                    ),
+                }
+            ],
+            system_prompt="",
+            arch=arch,
         )
         samples.append(("multi_key", prompt, vals[target_j]))
 
@@ -183,9 +195,18 @@ def build_ruler_8k_samples(
         for j, st in enumerate(stmts):
             chunks[j * 3 + 1] += f" {st} "
         ctx = " ".join(chunks)
-        prompt = (
-            f"<|im_start|>user\nTrack the variable assignments in the text below.\n\n{ctx}\n\n"
-            f"What is the final numeric value of VAR {names[4]}? Answer with only the number.<|im_end|>\n<|im_start|>assistant\n"
+        prompt = format_prompt_for_arch(
+            [
+                {
+                    "role": "user",
+                    "content": (
+                        f"Track the variable assignments in the text below.\n\n{ctx}\n\n"
+                        f"What is the final numeric value of VAR {names[4]}? Answer with only the number."
+                    ),
+                }
+            ],
+            system_prompt="",
+            arch=arch,
         )
         samples.append(("var_track", prompt, val))
 
@@ -198,13 +219,16 @@ def eval_ruler_8k(
     target_tokens: int = 7600,
     n_multi_key: int = 6,
     n_var_track: int = 6,
+    arch: str = "qwen2",
     verbose: bool = True,
 ) -> Dict[str, Any]:
-    samples = build_ruler_8k_samples(tok, target_tokens=target_tokens, n_multi_key=n_multi_key, n_var_track=n_var_track)
+    samples = build_ruler_8k_samples(
+        tok, target_tokens=target_tokens, n_multi_key=n_multi_key, n_var_track=n_var_track, arch=arch
+    )
     ok = 0
     t0 = time.time()
     for idx, (kind, prompt, gold) in enumerate(samples):
-        out = gen_fn(prompt, 32, ["<|im_end|>", "\n"])
+        out = gen_fn(prompt, 32, ["<|im_end|>", "<|eot_id|>", "</s>", "\n"])
         if gold in out:
             ok += 1
         if verbose:
@@ -285,9 +309,10 @@ class BenchmarkRunner(BenchmarkSuite):
         ruler_score: Optional[float] = None
         details: Dict[str, Any] = {}
 
+        arch = str(st.get("arch", "qwen2"))
         if "humaneval" in requested:
             he_res = eval_humaneval_chatml(
-                gen_fn, limit=self.he_limit, items=self.humaneval_items, verbose=self.verbose
+                gen_fn, limit=self.he_limit, items=self.humaneval_items, arch=arch, verbose=self.verbose
             )
             he_score = he_res["pass@1"]
             details["humaneval"] = he_res
@@ -313,6 +338,7 @@ class BenchmarkRunner(BenchmarkSuite):
                 target_tokens=self.ruler_target_tokens,
                 n_multi_key=self.ruler_samples_per_task,
                 n_var_track=self.ruler_samples_per_task,
+                arch=arch,
                 verbose=self.verbose,
             )
             ruler_score = ruler_res["score"]

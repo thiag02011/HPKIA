@@ -26,7 +26,7 @@ O conversor e o runtime lêem dimensões (`dim`, `ffn_dim`, `block_count`, `n_he
 | **`qwen3`** | Qwen3 (`0.6B`, `1.7B`, `4B`, `8B`, `14B`, `32B`..., com `QK-Norm` e `head_dim` explícito) | ChatML + `/no_think` ou `--thinking` |
 | **`llama`** | Llama 3 / 3.1 / 3.2 (Dense SwiGLU + GQA) | Llama 3 (`<\|eot_id\|>`, `<\|end_of_text\|>`) |
 | **`mistral`** | Mistral Dense (SwiGLU + GQA) | Mistral Instruct (`[INST] ... [/INST]`, `</s>`) |
-| **`qwen2moe`** | Qwen1.5-MoE-A2.7B e variantes MoE compatíveis | ChatML (`<\|im_end\|>`, `<\|endoftext\|>`) |
+| **`qwen2moe`** | Qwen1.5-MoE-A2.7B *(única família MoE na `v2.0`; `mixtral`/`qwen3moe` no próximo ciclo)* | ChatML (`<\|im_end\|>`, `<\|endoftext\|>`) |
 
 **Requisitos estruturais verificados automaticamente** (via `check` ou antes de iniciar o `pack`):
 - Bloco Transformer **RMSNorm + RoPE + GQA + SwiGLU** (`gate`, `up`, `down`);
