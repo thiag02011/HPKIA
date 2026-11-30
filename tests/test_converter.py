@@ -194,6 +194,84 @@ class TestConverter(unittest.TestCase):
             self.assertEqual(hdr_r.validate(), [])
             self.assertEqual(hdr_r.meta.kd_steps, 50)
 
+    def test_check_gguf_support_and_llama_conversion(self):
+        from engine.v2_triton.converter import check_gguf_support, check_model_support
+
+        # Unsupported architecture & invalid dimensions
+        bad_meta = {
+            "general.architecture": "gemma2",
+            "gemma2.block_count": 2,
+            "gemma2.embedding_length": 200,
+            "gemma2.feed_forward_length": 300,
+            "gemma2.attention.head_count": 4,
+            "gemma2.attention.head_count_kv": 3,
+            "gemma2.attention.layer_norm_rms_epsilon": 1e-6,
+            "gemma2.rope.freq_base": 10000.0,
+        }
+        rep_bad = check_gguf_support(bad_meta, {})
+        self.assertFalse(rep_bad["supported"])
+        self.assertGreaterEqual(len(rep_bad["reasons"]), 4)
+
+        # Explicit head_dim != dim // n_heads (e.g. Qwen3-0.6B / 1.7B / 4B)
+        q3_meta = {
+            "general.architecture": "qwen3",
+            "qwen3.block_count": 2,
+            "qwen3.embedding_length": 256,
+            "qwen3.feed_forward_length": 512,
+            "qwen3.attention.head_count": 4,
+            "qwen3.attention.head_count_kv": 2,
+            "qwen3.attention.key_length": 128,
+            "qwen3.attention.layer_norm_rms_epsilon": 1e-6,
+            "qwen3.rope.freq_base": 1000000.0,
+            "tokenizer.ggml.tokens": ["a", "b"],
+        }
+        q3_tensors = {
+            k: ([256, 256], 0, 0)
+            for k in (
+                "token_embd.weight",
+                "output_norm.weight",
+                "blk.0.attn_norm.weight",
+                "blk.0.attn_q.weight",
+                "blk.0.attn_k.weight",
+                "blk.0.attn_v.weight",
+                "blk.0.attn_output.weight",
+                "blk.0.ffn_norm.weight",
+                "blk.0.ffn_gate.weight",
+                "blk.0.ffn_up.weight",
+                "blk.0.ffn_down.weight",
+            )
+        }
+        rep_q3 = check_gguf_support(q3_meta, q3_tensors)
+        self.assertTrue(rep_q3["supported"])
+        self.assertEqual(rep_q3["head_dim"], 128)
+
+        # Synthetic Llama GGUF end-to-end check + conversion
+        with tempfile.TemporaryDirectory() as td:
+            gguf = write_synthetic_dense_gguf(
+                Path(td) / "llama_tiny.gguf",
+                arch="llama",
+                n_layers=2,
+                dim=256,
+                ffn_dim=512,
+                n_heads=4,
+                n_kv=2,
+                vocab_size=256,
+                qk_norm=False,
+                with_attn_bias=False,
+            )
+            rep = check_model_support(str(gguf))
+            self.assertTrue(rep["supported"])
+            self.assertEqual(rep["arch"], "llama")
+            self.assertEqual(rep["head_dim"], 64)
+
+            out = Path(td) / "llama_p3c.hpkia"
+            res = convert_to_hpkia(str(gguf), str(out), profile="p3c", calibrate=True, kmeans_iters=3, verbose=False)
+            self.assertEqual(res["arch"], "llama")
+            hdr, _ = read_hpkia_header(out)
+            self.assertEqual(hdr.validate(), [])
+            self.assertEqual(hdr.meta.arch, "llama")
+            self.assertEqual(hdr.meta.head_dim, 64)
+
 
 if __name__ == "__main__":
     unittest.main()

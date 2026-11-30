@@ -76,7 +76,7 @@ def negotiate_kv_dtype(
     if support_status == "rocm_linux_experimental":
         return False
 
-    head_dim = meta.dim // meta.n_heads
+    head_dim = meta.head_dim or (meta.dim // meta.n_heads)
     seq_target = int(requested_max_seq) if requested_max_seq != "auto" else 2048
     kv_bf16_mb = (2 * meta.block_count * meta.n_kv * head_dim * 2 * seq_target) / (1024.0 ** 2)
     # Use BF16 when VRAM headroom after weights is ample (>= 2 GB, e.g. 3B/7B or >= 12 GB GPUs)
@@ -100,7 +100,7 @@ def negotiate_max_seq(
             raise ValueError(f"max_seq must be >= 32, got {val}")
         return val
 
-    head_dim = meta.dim // meta.n_heads
+    head_dim = meta.head_dim or (meta.dim // meta.n_heads)
     bytes_per_elem = 1 if kv_fp8 else 2
     kv_bytes_per_tok = 2 * meta.block_count * meta.n_kv * head_dim * bytes_per_elem
     avail_bytes = max(0.0, (free_vram_mb - reserve_mb) * (1024 ** 2))
@@ -327,7 +327,7 @@ class DenseRuntime(BaseCartridgeRuntime):
         self.max_cols = max_cols
         self.embd_cpu = embd_cpu
         self.tok = GGUFBPE(meta.tokens, meta.merges)
-        self.eos_ids = self.tok.eos_ids()
+        self.eos_ids = self.tok.eos_ids(extra_eos_id=meta.eos_token_id)
 
         free_after_weights_mb = torch.cuda.mem_get_info()[0] / (1024 ** 2)
         self.kv_fp8 = negotiate_kv_dtype(
@@ -348,7 +348,8 @@ class DenseRuntime(BaseCartridgeRuntime):
         n_layers = meta.block_count
         dim, ffn_dim = meta.dim, meta.ffn_dim
         n_heads, n_kv = meta.n_heads, meta.n_kv
-        head_dim = dim // n_heads
+        head_dim = meta.head_dim or (objs["blk.0.attn_q.weight"]["rows"] // n_heads)
+        q_dim = n_heads * head_dim
         eps, rope_base = meta.eps, meta.rope_base
 
         inv_freq = 1.0 / (rope_base ** (torch.arange(0, head_dim, 2, device="cuda", dtype=torch.float32) / head_dim))
@@ -363,8 +364,9 @@ class DenseRuntime(BaseCartridgeRuntime):
         self.v_cache = torch.zeros((n_layers, n_kv, resolved_max_seq, head_dim), device="cuda", dtype=kv_dt)
         self.x_in = torch.empty(dim, device="cuda", dtype=torch.bfloat16)
         x_rot_d = torch.empty(dim, device="cuda", dtype=torch.bfloat16)
+        x_rot_q = torch.empty(q_dim, device="cuda", dtype=torch.bfloat16)
         x_rot_f = torch.empty(ffn_dim, device="cuda", dtype=torch.bfloat16)
-        qb = torch.empty(dim, device="cuda", dtype=torch.float32)
+        qb = torch.empty(q_dim, device="cuda", dtype=torch.float32)
         kb = torch.empty(n_kv * head_dim, device="cuda", dtype=torch.float32)
         vb = torch.empty(n_kv * head_dim, device="cuda", dtype=torch.float32)
         ob = torch.empty(dim, device="cuda", dtype=torch.float32)
@@ -441,10 +443,10 @@ class DenseRuntime(BaseCartridgeRuntime):
                     attn_scale,
                     64,
                 )
-                ao = ao_buf.view(dim)
+                ao = ao_buf.view(q_dim)
                 if attn_needs_fwht:
-                    fwht128_bf16_kernel[(dim // 128,)](ao, x_rot_d)
-                run_lin(objs[f"{p}.attn_output.weight"], ao, x_rot_d, ob)
+                    fwht128_bf16_kernel[(q_dim // 128,)](ao, x_rot_q)
+                run_lin(objs[f"{p}.attn_output.weight"], ao, x_rot_q, ob)
                 x = x + ob.to(torch.bfloat16)
 
                 fused_rmsnorm_fwht128_kernel[(1,)](x, norms[f"{p}.ffn_norm.weight"], x_rot_d, eps, dim, bdim_d)
@@ -501,7 +503,7 @@ class DenseRuntime(BaseCartridgeRuntime):
 
         self.norms, self.objs, self.lm_head = norms, objs, lm_head
         self.n_layers, self.dim, self.n_heads, self.n_kv = n_layers, dim, n_heads, n_kv
-        self.head_dim, self.eps = head_dim, eps
+        self.head_dim, self.q_dim, self.eps = head_dim, q_dim, eps
         self.cos_tab, self.sin_tab = cos_tab, sin_tab
 
         # RF-03: Measure CUDA free post-allocation of weights + KV-Cache + CUDAGraph
@@ -634,7 +636,7 @@ class DenseRuntime(BaseCartridgeRuntime):
                     self.v_cache[i, :, p0:p1, :].copy_(v[0])
                     kr = self.k_cache[i, :, :p1, :].repeat_interleave(self.n_heads // self.n_kv, dim=0).unsqueeze(0)
                     vr = self.v_cache[i, :, :p1, :].repeat_interleave(self.n_heads // self.n_kv, dim=0).unsqueeze(0)
-                ao = F.scaled_dot_product_attention(q, kr, vr, attn_mask=att_m).transpose(1, 2).contiguous().view(sl, self.dim)
+                ao = F.scaled_dot_product_attention(q, kr, vr, attn_mask=att_m).transpose(1, 2).contiguous().view(sl, self.q_dim)
                 aor = fwht_b(ao, sl) if self.attn_needs_fwht else ao
                 H = H + self._prefill_lin(self.objs[f"{p}.attn_output.weight"], ao, aor)
 

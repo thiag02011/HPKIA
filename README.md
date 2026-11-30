@@ -16,6 +16,30 @@ Versão oficial **`v2.0`** do motor **`.hpkia`**: conversor assimétrico (`FWHT1
 
 ---
 
+## Modelos e Arquiteturas Suportadas (Validação Automática)
+
+O conversor e o runtime lêem dimensões (`dim`, `ffn_dim`, `block_count`, `n_heads`, `n_kv`, `head_dim`, `eps`, `rope_base`, `QK-Norm` e `biases` opcionais) dinamicamente do GGUF/cabeçalho `.hpkia`, permitindo converter qualquer tamanho compatível das famílias abaixo:
+
+| Arquitetura (`general.architecture`) | Exemplos | Template de Chat / EOS |
+| :--- | :--- | :--- |
+| **`qwen2`** | Qwen2.5 (`0.5B`, `3B`, `7B`, `14B`, `32B`...) | ChatML (`<\|im_end\|>`, `<\|endoftext\|>`) |
+| **`qwen3`** | Qwen3 (`0.6B`, `1.7B`, `4B`, `8B`, `14B`, `32B`..., com `QK-Norm` e `head_dim` explícito) | ChatML + `/no_think` ou `--thinking` |
+| **`llama`** | Llama 3 / 3.1 / 3.2 (Dense SwiGLU + GQA) | Llama 3 (`<\|eot_id\|>`, `<\|end_of_text\|>`) |
+| **`mistral`** | Mistral Dense (SwiGLU + GQA) | Mistral Instruct (`[INST] ... [/INST]`, `</s>`) |
+| **`qwen2moe`** | Qwen1.5-MoE-A2.7B e variantes MoE compatíveis | ChatML (`<\|im_end\|>`, `<\|endoftext\|>`) |
+
+**Requisitos estruturais verificados automaticamente** (via `check` ou antes de iniciar o `pack`):
+- Bloco Transformer **RMSNorm + RoPE + GQA + SwiGLU** (`gate`, `up`, `down`);
+- `embedding_length` (`dim`), `feed_forward_length` (`ffn_dim`) e `n_heads * head_dim` múltiplos de **`128`** (para os kernels `FWHT128` e `RVQ`);
+- `n_heads` divisível por `n_kv` e `head_dim` (lido de `attention.key_length` ou da projeção Q) em `{32, 64, 128, 256}`.
+
+Antes de converter qualquer variação nova, você pode testar a compatibilidade sem comprimir:
+```powershell
+python -m engine.v2_triton check modelo.gguf
+```
+
+---
+
 ## Instalação e Dependências
 
 > **Importante:** Instale primeiro o **PyTorch com suporte a GPU** (o `pip install torch` padrão do PyPI pode instalar versão somente CPU) e, no Windows, instale **`triton-windows`** em vez de `triton`.
@@ -68,14 +92,14 @@ main v2/
 ├── engine/
 │   └── v2_triton/
 │       ├── __init__.py
-│       ├── __main__.py        # CLI: doctor | pack | distill | chat | bench | inspect | repack-moe
+│       ├── __main__.py        # CLI: doctor | check | pack | distill | chat | bench | inspect | repack-moe
 │       ├── env_check.py       # Probe CPU/RAM/GPU/SO, deps e bloqueio Windows+AMD / ARM
 │       ├── contracts.py       # Dataclasses, validador JSON Schema e ABCs internas
 │       ├── format.py          # Container binário HPKIA (mmap, zero pickle), GGUF e BPE
 │       ├── kernels.py         # Kernels Triton autocontidos (Dense + MoE)
-│       ├── converter.py       # Conversor local / hf:// / ollama:// (p1..p3c, moe_asym)
+│       ├── converter.py       # Validador check + conversor local / hf:// / ollama:// (p1..p3c, moe_asym)
 │       ├── distiller.py       # V11 GPTQ-RVQ e V12 Codebook KD (--train-from automático)
-│       ├── dense_runtime.py   # DenseRuntime (Qwen2.5 / Qwen3 QK-Norm, Full/Chunk512)
+│       ├── dense_runtime.py   # DenseRuntime (Qwen2.5 / Qwen3 / Llama / Mistral, Full/Chunk512)
 │       ├── moe_runtime.py     # MoERuntime (binário puro, dyn0 pós-KD automático)
 │       ├── chat_cli.py        # REPL interativo ChatML em streaming
 │       └── bench_json.py      # Suíte speed/prefill/humaneval/gsm8k/ruler8k -> JSON
@@ -90,8 +114,9 @@ main v2/
 ## Uso Rápido
 
 ```powershell
-# 0. Verificar sistema (CPU, RAM, GPU, política CUDA/ROCm e dependências)
+# 0. Verificar sistema (CPU, RAM, GPU, política CUDA/ROCm e dependências) e compatibilidade do modelo
 python -m engine.v2_triton doctor
+python -m engine.v2_triton check modelo.gguf
 
 # 1. Converter GGUF (ou hf://org/repo/model.gguf ou ollama://qwen2.5:14b) para .hpkia v2.0
 python -m engine.v2_triton pack modelo.gguf --out qwen3_14b_p3c.hpkia --profile p3c
@@ -99,7 +124,7 @@ python -m engine.v2_triton pack modelo.gguf --out qwen3_14b_p3c.hpkia --profile 
 # 2. (Opcional) Destilar codebooks in-GPU (V12 KD com --train-from automático)
 python -m engine.v2_triton distill qwen3_14b_p3c.hpkia --teacher modelo.gguf --out qwen3_14b_p3c_kd50.hpkia --steps 50
 
-# 3. Conversar em streaming no terminal (Qwen3 com /no_think por padrão; passe --thinking para <think>)
+# 3. Conversar em streaming no terminal (interação única com "Cache limpo." e --repetition-penalty 1.1 por padrão; passe --keep-history para multi-turno)
 python -m engine.v2_triton chat qwen3_14b_p3c.hpkia --max-seq auto --temperature 0.0
 
 # 4. Gerar relatório JSON oficial de benchmark (ou --tests speed,prefill,ruler8k)

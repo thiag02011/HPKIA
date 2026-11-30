@@ -9,7 +9,7 @@ from typing import List, Optional, Union
 
 from .bench_json import BenchmarkRunner
 from .chat_cli import DEFAULT_SYSTEM_PROMPT, load_runtime, run_chat_cli
-from .converter import convert_to_hpkia, repack_legacy_moe_pickle_to_binary
+from .converter import check_model_support, convert_to_hpkia, repack_legacy_moe_pickle_to_binary
 from .distiller import distill_hpkia
 from .env_check import format_doctor_report, inspect_environment
 from .format import read_hpkia_header
@@ -112,6 +112,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_doc = sub.add_parser("doctor", help="Check CPU, RAM, GPU, OS/architecture policy and Python/Triton deps")
     p_doc.add_argument("--json", action="store_true", help="Print full environment diagnostics as JSON")
     p_doc.add_argument("--allow-unsupported", action="store_true", help="Do not fail exit code on unsupported arch/OS")
+
+    # check
+    p_chk = sub.add_parser("check", help="Check if a GGUF/HF/Ollama model is structurally compatible with HPKIA v2")
+    p_chk.add_argument("source", help="Local .gguf path, hf://org/repo/file.gguf, or ollama://model")
 
     return parser
 
@@ -231,6 +235,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         if env.supported or args.allow_unsupported:
             return 0
         return 1
+
+    if args.command == "check":
+        report = check_model_support(args.source)
+        print(json.dumps(report, indent=2))
+        return 0 if report.get("supported") else 1
 
     return 1
 

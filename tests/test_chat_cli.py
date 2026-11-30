@@ -60,6 +60,16 @@ class TestChatCLI(unittest.TestCase):
         self.assertIn("/no_think", rt.prompts_seen[0])
         self.assertNotIn("/no_think", rt.prompts_seen[1])
 
+    def test_prompt_templates_llama_and_mistral(self):
+        hist = [{"role": "user", "content": "Hello"}]
+        p_llama = format_chatml_prompt(hist, system_prompt="Sys", arch="llama")
+        self.assertIn("<|begin_of_text|>", p_llama)
+        self.assertIn("<|start_header_id|>system<|end_header_id|>", p_llama)
+        self.assertIn("<|eot_id|><|start_header_id|>assistant<|end_header_id|>", p_llama)
+
+        p_mistral = format_chatml_prompt(hist, system_prompt="Sys", arch="mistral")
+        self.assertIn("<s>[INST] Sys\n\nHello [/INST]", p_mistral)
+
 
 if __name__ == "__main__":
     unittest.main()

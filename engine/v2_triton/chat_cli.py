@@ -57,8 +57,33 @@ def format_chatml_prompt(
     arch: str = "qwen2",
     thinking: bool = False,
 ) -> str:
-    """Renders multi-turn history into ChatML prompt (supporting Qwen3 `/no_think` or `<think>`)."""
-    parts: List[str] = []
+    """Renders chat history using the prompt template for `arch` (Qwen ChatML, Llama 3, or Mistral)."""
+    if arch == "llama":
+        parts: List[str] = ["<|begin_of_text|>"]
+        if system_prompt:
+            parts.append(f"<|start_header_id|>system<|end_header_id|>\n\n{system_prompt}<|eot_id|>")
+        for msg in history:
+            parts.append(f"<|start_header_id|>{msg['role']}<|end_header_id|>\n\n{msg['content']}<|eot_id|>")
+        parts.append("<|start_header_id|>assistant<|end_header_id|>\n\n")
+        return "".join(parts)
+
+    if arch == "mistral":
+        parts = ["<s>"]
+        first_user = True
+        for msg in history:
+            role = msg["role"]
+            content = msg["content"]
+            if role == "user":
+                if first_user and system_prompt:
+                    parts.append(f"[INST] {system_prompt}\n\n{content} [/INST]")
+                else:
+                    parts.append(f"[INST] {content} [/INST]")
+                first_user = False
+            elif role == "assistant":
+                parts.append(f" {content}</s>")
+        return "".join(parts)
+
+    parts = []
     if system_prompt:
         parts.append(f"<|im_start|>system\n{system_prompt}<|im_end|>\n")
 
@@ -165,7 +190,7 @@ class ChatSession:
             temp=self.temperature,
             top_p=self.top_p,
             top_k=self.top_k,
-            stop_strs=["<|im_end|>", "<|endoftext|>"],
+            stop_strs=["<|im_end|>", "<|endoftext|>", "<|eot_id|>", "<|end_of_text|>", "</s>"],
             repetition_penalty=self.repetition_penalty,
         ):
             reply_chunks.append(chunk)

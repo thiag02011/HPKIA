@@ -611,9 +611,11 @@ class GGUFBPE:
         raw_bytes = bytearray(self.byte_decoder[c] for c in text if c in self.byte_decoder)
         return raw_bytes.decode("utf-8", errors="replace")
 
-    def eos_ids(self) -> set:
+    def eos_ids(self, extra_eos_id: Optional[int] = None) -> set:
         eos = set()
-        for tok_str in ("<|im_end|>", "<|endoftext|>"):
+        for tok_str in ("<|im_end|>", "<|endoftext|>", "<|eot_id|>", "<|end_of_text|>", "</s>"):
             if tok_str in self.tok2id:
                 eos.add(self.tok2id[tok_str])
+        if extra_eos_id is not None and int(extra_eos_id) >= 0:
+            eos.add(int(extra_eos_id))
         return eos

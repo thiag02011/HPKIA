@@ -15,7 +15,8 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Union
 
 
-SUPPORTED_ARCHS = ("qwen2", "qwen3", "qwen2moe")
+DENSE_SUPPORTED_ARCHS = ("qwen2", "qwen3", "llama", "mistral")
+SUPPORTED_ARCHS = ("qwen2", "qwen3", "llama", "mistral", "qwen2moe")
 SUPPORTED_PROFILES = ("p1", "p2", "p3a", "p3b", "p3b_plus", "p3c", "moe_asym", "v11_gptq")
 PREFILL_FREE_VRAM_THRESHOLD_MB = 400.0
 WDDM_SAFE_RESERVE_MB = 350.0
@@ -173,6 +174,8 @@ class HPKIAMeta:
     moe_dim: Optional[int] = None
     hot_expert_count: Optional[int] = None
     has_qk_norm: Optional[bool] = None
+    head_dim: Optional[int] = None
+    eos_token_id: Optional[int] = None
 
     def to_dict(self) -> Dict[str, Any]:
         d: Dict[str, Any] = {
@@ -200,6 +203,10 @@ class HPKIAMeta:
             d["hot_expert_count"] = int(self.hot_expert_count)
         if self.has_qk_norm is not None:
             d["has_qk_norm"] = bool(self.has_qk_norm)
+        if self.head_dim is not None:
+            d["head_dim"] = int(self.head_dim)
+        if self.eos_token_id is not None:
+            d["eos_token_id"] = int(self.eos_token_id)
         return d
 
     @classmethod
@@ -223,6 +230,8 @@ class HPKIAMeta:
             moe_dim=int(d["moe_dim"]) if d.get("moe_dim") is not None else None,
             hot_expert_count=int(d["hot_expert_count"]) if d.get("hot_expert_count") is not None else None,
             has_qk_norm=bool(d["has_qk_norm"]) if d.get("has_qk_norm") is not None else None,
+            head_dim=int(d["head_dim"]) if d.get("head_dim") is not None else None,
+            eos_token_id=int(d["eos_token_id"]) if d.get("eos_token_id") is not None else None,
         )
 
 

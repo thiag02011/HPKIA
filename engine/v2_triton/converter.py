@@ -20,7 +20,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from .contracts import HPKIAMeta, OptimizerStage, SUPPORTED_ARCHS
+from .contracts import DENSE_SUPPORTED_ARCHS, HPKIAMeta, OptimizerStage, SUPPORTED_ARCHS
 from .format import (
     GGUFBPE,
     HPKIAWriter,
@@ -367,12 +367,13 @@ def calibrate_gguf_rms_rot(
     n_layers = int(meta[f"{arch}.block_count"])
     dim = int(meta[f"{arch}.embedding_length"])
     n_heads = int(meta[f"{arch}.attention.head_count"])
-    n_kv = int(meta[f"{arch}.attention.head_count_kv"])
-    head_dim = dim // n_heads
+    n_kv = int(meta.get(f"{arch}.attention.head_count_kv", n_heads))
+    head_dim = resolve_gguf_head_dim(meta, t_infos, arch)
+    q_dim = n_heads * head_dim
     eps = float(meta[f"{arch}.attention.layer_norm_rms_epsilon"])
-    rope_base = float(meta[f"{arch}.rope.freq_base"])
+    rope_base = float(meta.get(f"{arch}.rope.freq_base", 10000.0))
 
-    tok = GGUFBPE(meta["tokenizer.ggml.tokens"], meta["tokenizer.ggml.merges"])
+    tok = GGUFBPE(meta["tokenizer.ggml.tokens"], meta.get("tokenizer.ggml.merges", []))
     cal_prompts = list(prompts) if prompts is not None else DEFAULT_CALIBRATION_PROMPTS
     pad_ids = tok.encode(" ")
     pad_id = pad_ids[0] if pad_ids else 0
@@ -434,7 +435,7 @@ def calibrate_gguf_rms_rot(
             q, k = apply_rope(q, k, cos, sin)
             kr = k.repeat_interleave(n_heads // n_kv, dim=1)
             vr = v.repeat_interleave(n_heads // n_kv, dim=1)
-            ao = F.scaled_dot_product_attention(q, kr, vr, attn_mask=causal).transpose(1, 2).contiguous().view(B, seq_len, dim)
+            ao = F.scaled_dot_product_attention(q, kr, vr, attn_mask=causal).transpose(1, 2).contiguous().view(B, seq_len, q_dim)
             H = H + F.linear(ao, wo)
             del an, wq, wk, wv, wo, bq, bk, bv, qn, kn, ha, q, k, v, kr, vr, ao
 
@@ -465,7 +466,94 @@ def calibrate_gguf_rms_rot(
 
 
 # ---------------------------------------------------------------------------
-# Dense Converter (Qwen2 / Qwen3 -> Pure Binary `.hpkia v2.0`)
+# Model Architecture & Structural Compatibility Validation
+# ---------------------------------------------------------------------------
+def resolve_gguf_head_dim(meta: Dict[str, Any], t_infos: Dict[str, Any], arch: str) -> int:
+    """Resolves attention head_dim from GGUF metadata or Q projection shape."""
+    if f"{arch}.attention.key_length" in meta:
+        return int(meta[f"{arch}.attention.key_length"])
+    n_heads = int(meta[f"{arch}.attention.head_count"])
+    if "blk.0.attn_q.weight" in t_infos:
+        dims = t_infos["blk.0.attn_q.weight"][0]
+        if len(dims) >= 2 and n_heads > 0 and int(dims[1]) % n_heads == 0:
+            return int(dims[1]) // n_heads
+    return int(meta[f"{arch}.embedding_length"]) // max(n_heads, 1)
+
+
+def check_gguf_support(meta: Dict[str, Any], t_infos: Dict[str, Any]) -> Dict[str, Any]:
+    """Validates whether a GGUF model is structurally compatible with HPKIA v2 Triton kernels."""
+    arch = str(meta.get("general.architecture", "")).strip()
+    reasons: List[str] = []
+
+    if arch not in SUPPORTED_ARCHS:
+        reasons.append(
+            f"Unsupported architecture {arch!r}. Supported: {', '.join(SUPPORTED_ARCHS)} "
+            "(RMSNorm + RoPE + GQA + SwiGLU)."
+        )
+
+    dim = int(meta.get(f"{arch}.embedding_length", 0) or 0)
+    ffn_dim = int(meta.get(f"{arch}.feed_forward_length", 0) or 0)
+    n_layers = int(meta.get(f"{arch}.block_count", 0) or 0)
+    n_heads = int(meta.get(f"{arch}.attention.head_count", 0) or 0)
+    n_kv = int(meta.get(f"{arch}.attention.head_count_kv", n_heads) or 0)
+    head_dim = resolve_gguf_head_dim(meta, t_infos, arch) if (dim > 0 and n_heads > 0) else 0
+
+    if n_layers < 1:
+        reasons.append(f"Missing or invalid {arch}.block_count ({n_layers}).")
+    if dim <= 0 or dim % 128 != 0:
+        reasons.append(f"embedding_length ({dim}) must be a positive multiple of 128 for FWHT128/RVQ kernels.")
+    if arch in DENSE_SUPPORTED_ARCHS and (ffn_dim <= 0 or ffn_dim % 128 != 0):
+        reasons.append(f"feed_forward_length ({ffn_dim}) must be a positive multiple of 128 for FWHT128/RVQ kernels.")
+    if n_heads <= 0 or n_kv <= 0 or (n_heads % n_kv != 0):
+        reasons.append(f"Invalid GQA head configuration: n_heads={n_heads}, n_kv={n_kv} (n_heads must be divisible by n_kv).")
+    if head_dim not in (32, 64, 128, 256):
+        reasons.append(f"Unsupported head_dim={head_dim}; Triton GQA decode requires head_dim in (32, 64, 128, 256).")
+    if n_heads > 0 and head_dim > 0 and ((n_heads * head_dim) % 128 != 0):
+        reasons.append(f"q_dim=n_heads*head_dim ({n_heads * head_dim}) must be a multiple of 128.")
+    if "tokenizer.ggml.tokens" not in meta:
+        reasons.append("Missing tokenizer.ggml.tokens in GGUF metadata.")
+
+    req_tensors = [
+        "token_embd.weight",
+        "output_norm.weight",
+        "blk.0.attn_norm.weight",
+        "blk.0.attn_q.weight",
+        "blk.0.attn_k.weight",
+        "blk.0.attn_v.weight",
+        "blk.0.attn_output.weight",
+        "blk.0.ffn_norm.weight",
+    ]
+    if arch in DENSE_SUPPORTED_ARCHS:
+        req_tensors.extend(["blk.0.ffn_gate.weight", "blk.0.ffn_up.weight", "blk.0.ffn_down.weight"])
+    missing = [t for t in req_tensors if t not in t_infos]
+    if missing:
+        reasons.append(f"Missing required SwiGLU/GQA tensors: {', '.join(missing)}.")
+
+    return {
+        "supported": len(reasons) == 0,
+        "arch": arch,
+        "n_layers": n_layers,
+        "dim": dim,
+        "ffn_dim": ffn_dim,
+        "n_heads": n_heads,
+        "n_kv": n_kv,
+        "head_dim": head_dim,
+        "has_qk_norm": any(name.endswith(".attn_q_norm.weight") for name in t_infos),
+        "reasons": reasons,
+    }
+
+
+def check_model_support(source: str) -> Dict[str, Any]:
+    """Resolves a GGUF/HF/Ollama model source and checks structural compatibility with HPKIA v2."""
+    local_gguf = resolve_model_source(source)
+    meta, t_infos, _ = parse_gguf_header_only(local_gguf)
+    report = check_gguf_support(meta, t_infos)
+    report["source"] = str(local_gguf)
+    return report
+
+
+# ---------------------------------------------------------------------------
+# Dense Converter (Qwen2 / Qwen3 / Llama / Mistral -> Pure Binary `.hpkia v2.0`)
 # ---------------------------------------------------------------------------
 def convert_dense_to_hpkia(
     gguf_path: str,
@@ -486,28 +574,35 @@ def convert_dense_to_hpkia(
         print(f"Converting {gguf_path} -> {out_path} (profile={profile}, device={dev})...", flush=True)
 
     meta, t_infos, data_off = parse_gguf_header_only(gguf_path)
-    arch = meta.get("general.architecture", "qwen2")
-    if arch not in ("qwen2", "qwen3"):
-        raise ValueError(f"Expected dense arch qwen2/qwen3, got {arch!r}")
+    support = check_gguf_support(meta, t_infos)
+    if not support["supported"]:
+        raise ValueError("Incompatible GGUF model: " + "; ".join(support["reasons"]))
+    arch = support["arch"]
+    if arch not in DENSE_SUPPORTED_ARCHS:
+        raise ValueError(f"Expected dense arch in {DENSE_SUPPORTED_ARCHS}, got {arch!r}")
 
     h128 = make_hadamard_matrix(128, device=dev)
-    has_qk_norm = any(name.endswith(".attn_q_norm.weight") for name in t_infos)
-    n_layers = int(meta[f"{arch}.block_count"])
+    has_qk_norm = bool(support["has_qk_norm"])
+    n_layers = int(support["n_layers"])
+    head_dim = int(support["head_dim"])
+    eos_tok_id = int(meta["tokenizer.ggml.eos_token_id"]) if "tokenizer.ggml.eos_token_id" in meta else None
 
     keep_meta = HPKIAMeta(
         arch=arch,
         profile=profile,
         block_count=n_layers,
-        dim=int(meta[f"{arch}.embedding_length"]),
-        ffn_dim=int(meta[f"{arch}.feed_forward_length"]),
-        n_heads=int(meta[f"{arch}.attention.head_count"]),
-        n_kv=int(meta[f"{arch}.attention.head_count_kv"]),
+        dim=int(support["dim"]),
+        ffn_dim=int(support["ffn_dim"]),
+        n_heads=int(support["n_heads"]),
+        n_kv=int(support["n_kv"]),
         eps=float(meta[f"{arch}.attention.layer_norm_rms_epsilon"]),
-        rope_base=float(meta[f"{arch}.rope.freq_base"]),
+        rope_base=float(meta.get(f"{arch}.rope.freq_base", 10000.0)),
         kd_steps=0,
         tokens=list(meta["tokenizer.ggml.tokens"]),
-        merges=list(meta["tokenizer.ggml.merges"]),
+        merges=list(meta.get("tokenizer.ggml.merges", [])),
         has_qk_norm=has_qk_norm,
+        head_dim=head_dim,
+        eos_token_id=eos_tok_id,
     )
 
     act_rms = (
@@ -975,10 +1070,11 @@ def convert_to_hpkia(
 ) -> Dict[str, Any]:
     """Unified converter: resolves local/HF/Ollama source and converts Dense or MoE to pure binary `.hpkia`."""
     local_gguf = resolve_model_source(source)
-    meta, _, _ = parse_gguf_header_only(local_gguf)
-    arch = meta.get("general.architecture", "qwen2")
-    if arch not in SUPPORTED_ARCHS:
-        raise ValueError(f"Unsupported architecture {arch!r}. Supported: {SUPPORTED_ARCHS}")
+    meta, t_infos, _ = parse_gguf_header_only(local_gguf)
+    support = check_gguf_support(meta, t_infos)
+    if not support["supported"]:
+        raise ValueError("Incompatible GGUF model: " + "; ".join(support["reasons"]))
+    arch = support["arch"]
     if arch == "qwen2moe" or profile == "moe_asym":
         return convert_moe_to_hpkia_binary(
             local_gguf,

@@ -30,7 +30,7 @@
         },
         "arch": {
           "type": "string",
-          "enum": ["qwen2", "qwen3", "qwen2moe"]
+          "enum": ["qwen2", "qwen3", "llama", "mistral", "qwen2moe"]
         },
         "profile": {
           "type": "string",
@@ -94,6 +94,14 @@
         },
         "has_qk_norm": {
           "type": "boolean"
+        },
+        "head_dim": {
+          "type": "integer",
+          "minimum": 16
+        },
+        "eos_token_id": {
+          "type": "integer",
+          "minimum": 0
         }
       },
       "additionalProperties": true
