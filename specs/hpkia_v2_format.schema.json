@@ -34,7 +34,7 @@
         },
         "profile": {
           "type": "string",
-          "enum": ["p1", "p2", "p3a", "p3b", "p3b_plus", "p3c", "moe_asym", "v11_gptq"]
+          "enum": ["p1", "p2", "p3a", "p3b", "p3b_plus", "p3c", "p3d", "moe_asym", "v11_gptq"]
         },
         "block_count": {
           "type": "integer",

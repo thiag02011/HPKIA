@@ -17,7 +17,7 @@ from typing import Any, Dict, Iterator, List, Optional, Sequence, Union
 
 DENSE_SUPPORTED_ARCHS = ("qwen2", "qwen3", "llama", "mistral")
 SUPPORTED_ARCHS = ("qwen2", "qwen3", "llama", "mistral", "qwen2moe")
-SUPPORTED_PROFILES = ("p1", "p2", "p3a", "p3b", "p3b_plus", "p3c", "moe_asym", "v11_gptq")
+SUPPORTED_PROFILES = ("p1", "p2", "p3a", "p3b", "p3b_plus", "p3c", "p3d", "moe_asym", "v11_gptq")
 PREFILL_FREE_VRAM_THRESHOLD_MB = 400.0
 WDDM_SAFE_RESERVE_MB = 350.0
 

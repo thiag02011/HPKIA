@@ -166,11 +166,16 @@ def collect_hessians_rot(
             wu = load_tensor_any(gf, data_off, t_infos[f"{p}.ffn_up.weight"], to_cuda=use_cuda)
             wd = load_tensor_any(gf, data_off, t_infos[f"{p}.ffn_down.weight"], to_cuda=use_cuda)
 
+            h_attn = torch.zeros((dim // 128, 128, 128), device=dev, dtype=torch.float32)
+            h_ao = torch.zeros((q_dim // 128, 128, 128), device=dev, dtype=torch.float32)
             h_ffn = torch.zeros((dim, dim), device=dev, dtype=torch.float32)
             h_down = torch.zeros((ffn_dim // 128, 128, 128), device=dev, dtype=torch.float32)
+            rope_interleaved = arch in ("llama", "mistral")
             for bi in range(len(H_list)):
                 H = H_list[bi]
                 ha = rms_b(H, an)
+                xr_a = apply_fwht_blocks(ha.float(), h128_dev).view(seq_len, dim // 128, 128)
+                h_attn += torch.einsum("sbn,sbm->bnm", xr_a, xr_a)
                 q = F.linear(ha, wq, bq).view(1, seq_len, n_heads, head_dim).transpose(1, 2)
                 k = F.linear(ha, wk, bk).view(1, seq_len, n_kv, head_dim).transpose(1, 2)
                 v = F.linear(ha, wv, bv).view(1, seq_len, n_kv, head_dim).transpose(1, 2)
@@ -178,10 +183,12 @@ def collect_hessians_rot(
                     q = rms_b(q, qn)
                 if kn is not None:
                     k = rms_b(k, kn)
-                q, k = apply_rope(q, k, cos, sin)
+                q, k = apply_rope(q, k, cos, sin, interleaved=rope_interleaved)
                 ao = F.scaled_dot_product_attention(
                     q, k.repeat_interleave(n_heads // n_kv, 1), v.repeat_interleave(n_heads // n_kv, 1), attn_mask=causal
                 ).transpose(1, 2).contiguous().view(seq_len, q_dim)
+                xr_ao = apply_fwht_blocks(ao.float(), h128_dev).view(seq_len, q_dim // 128, 128)
+                h_ao += torch.einsum("sbn,sbm->bnm", xr_ao, xr_ao)
                 H = H + F.linear(ao, wo)
                 hf = rms_b(H, fn)
                 xr_f = apply_fwht_blocks(hf.float(), h128_dev)
@@ -192,10 +199,15 @@ def collect_hessians_rot(
                 H_list[bi] = H + F.linear(mid, wd)
 
             denom = max(len(H_list) * seq_len, 1)
+            h_attn_cpu = (h_attn / denom).cpu()
+            hess[f"{p}.attn_q.weight"] = h_attn_cpu
+            hess[f"{p}.attn_k.weight"] = h_attn_cpu
+            hess[f"{p}.attn_v.weight"] = h_attn_cpu
+            hess[f"{p}.attn_output.weight"] = (h_ao / denom).cpu()
             hess[f"{p}.ffn_gate.weight"] = (h_ffn / denom).cpu()
             hess[f"{p}.ffn_up.weight"] = hess[f"{p}.ffn_gate.weight"]
             hess[f"{p}.ffn_down.weight"] = (h_down / denom).cpu()
-            del an, wq, wk, wv, wo, bq, bk, bv, qn, kn, fn, wg, wu, wd, h_ffn, h_down
+            del an, wq, wk, wv, wo, bq, bk, bv, qn, kn, fn, wg, wu, wd, h_attn, h_ao, h_ffn, h_down
         del H_list
         if use_cuda:
             torch.cuda.empty_cache()
@@ -280,32 +292,36 @@ def run_v11_gptq_pack(
     out_path: str,
     stages: int = 3,
     kmeans_iters: int = 10,
+    profile: str = "v11_gptq",
     device: Optional[str] = None,
     verbose: bool = True,
 ) -> Dict[str, Any]:
-    """Packs a Dense GGUF using V11 GPTQ-RVQ Cholesky compensation (FP8 Attn + G=8 L3 GPTQ FFN)."""
+    """Packs a Dense GGUF using V11 GPTQ-RVQ Cholesky compensation (`v11_gptq` or `p3d`)."""
     dev = device or ("cuda" if torch.cuda.is_available() else "cpu")
     use_cuda = dev == "cuda"
     t0 = time.time()
     meta, t_infos, data_off = parse_gguf_header_only(gguf_path)
     arch = meta.get("general.architecture", "qwen2")
+    n_layers = int(meta[f"{arch}.block_count"])
     h128 = make_hadamard_matrix(128, device=dev)
     hess = collect_hessians_rot(gguf_path, h128, device=dev, verbose=verbose)
 
     keep_meta = HPKIAMeta(
         arch=arch,
-        profile="v11_gptq",
-        block_count=int(meta[f"{arch}.block_count"]),
+        profile=profile,
+        block_count=n_layers,
         dim=int(meta[f"{arch}.embedding_length"]),
         ffn_dim=int(meta[f"{arch}.feed_forward_length"]),
         n_heads=int(meta[f"{arch}.attention.head_count"]),
-        n_kv=int(meta[f"{arch}.attention.head_count_kv"]),
+        n_kv=int(meta.get(f"{arch}.attention.head_count_kv", meta[f"{arch}.attention.head_count"])),
         eps=float(meta[f"{arch}.attention.layer_norm_rms_epsilon"]),
-        rope_base=float(meta[f"{arch}.rope.freq_base"]),
+        rope_base=float(meta.get(f"{arch}.rope.freq_base", 10000.0)),
         kd_steps=0,
         tokens=list(meta["tokenizer.ggml.tokens"]),
-        merges=list(meta["tokenizer.ggml.merges"]),
+        merges=list(meta.get("tokenizer.ggml.merges", [])),
         has_qk_norm=any(n.endswith(".attn_q_norm.weight") for n in t_infos),
+        head_dim=resolve_gguf_head_dim(meta, t_infos, arch),
+        eos_token_id=int(meta["tokenizer.ggml.eos_token_id"]) if "tokenizer.ggml.eos_token_id" in meta else None,
     )
 
     with open(gguf_path, "rb") as gf, HPKIAWriter(out_path, keep_meta) as writer:
@@ -322,7 +338,18 @@ def run_v11_gptq_pack(
 
             w = load_tensor_any(gf, data_off, info, to_cuda=use_cuda)
             rows, cols = int(w.shape[0]), int(w.shape[1])
-            if "attn_" in tname or tname == "output.weight":
+            if profile == "p3d":
+                is_blk0 = tname.startswith("blk.0.")
+                if tname == "output.weight":
+                    from .converter import compress_rvq_g8_any
+
+                    kind, blobs = compress_rvq_g8_any(w, h128, stages=3, kmeans_iters=kmeans_iters)
+                elif "attn_" in tname:
+                    kind, blobs = compress_gptq_rvq_g8(w, h128, hess[tname], stages=3, kmeans_iters=kmeans_iters)
+                else:
+                    ffn_st = 3 if is_blk0 else 2
+                    kind, blobs = compress_gptq_rvq_g8(w, h128, hess[tname], stages=ffn_st, kmeans_iters=kmeans_iters)
+            elif "attn_" in tname or tname == "output.weight":
                 w_fp8, sc = quantize_attn_fp8(w)
                 kind, blobs = "fp8", {
                     "w": w_fp8.view(torch.uint8).cpu().numpy().tobytes(),
@@ -335,12 +362,16 @@ def run_v11_gptq_pack(
                 torch.cuda.empty_cache()
             for bk, bv in blobs.items():
                 writer.write_blob(f"{tname}.{bk}", kind, rows, cols, bv)
+            if verbose and tname.endswith(".ffn_down.weight"):
+                blk_i = int(tname.split(".")[1])
+                if (blk_i + 1) % 8 == 0 or blk_i == n_layers - 1:
+                    print(f"  [{profile}] Converted {blk_i + 1}/{n_layers} layers ({time.time() - t0:.1f}s)", flush=True)
 
     size_mb = os.path.getsize(out_path) / (1024 ** 2)
     return {
-        "stage": "v11_gptq",
+        "stage": profile,
         "out_path": str(out_path),
-        "profile": "v11_gptq",
+        "profile": profile,
         "size_mb": round(size_mb, 2),
         "elapsed_s": round(time.time() - t0, 2),
     }
@@ -1118,8 +1149,8 @@ def distill_hpkia(
 ) -> Dict[str, Any]:
     """Unified dispatcher for V11 GPTQ-RVQ and V12 Codebook KD (Dense & MoE)."""
     local_teacher = resolve_model_source(teacher_gguf)
-    if method == "v11_gptq":
-        return run_v11_gptq_pack(local_teacher, out_hpkia, device=device, verbose=verbose)
+    if method in ("v11_gptq", "p3d"):
+        return run_v11_gptq_pack(local_teacher, out_hpkia, profile=method, device=device, verbose=verbose)
     header, _ = read_hpkia_header(src_hpkia)
     if header.meta.arch == "qwen2moe":
         return distill_moe_v12_kd(
