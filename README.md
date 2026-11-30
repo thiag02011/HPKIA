@@ -1,6 +1,6 @@
 # HPKIA v2.0 — Núcleo Aberto Enxuto (Python / Triton, Apache 2.0)
 
-Versão oficial **`v2.0`** do motor **`.hpkia`**: conversor assimétrico (`FWHT128` + `RVQ`), destilador in-GPU (`V11 GPTQ-RVQ` + `V12 Codebook KD`), runtime *hardware-aware* (`Full` vs. `Chunk512` automático e `dyn0` pós-KD no MoE), diagnóstico de ambiente (`doctor`), Chat CLI interativo em streaming e suíte de benchmark com saída JSON validada por schema.
+Versão oficial **`v2.0`** do motor **`.hpkia`**: conversor assimétrico (`FWHT128` + `RVQ`), destilador in-GPU (`V11 GPTQ-RVQ` + `V12 Codebook KD`), runtime *hardware-aware* (`KV BF16/FP8` automático, `Full` vs. `Chunk512` e `dyn0` pós-KD no MoE), diagnóstico de ambiente (`doctor`), Chat CLI interativo em streaming e suíte de benchmark com saída JSON validada por schema.
 
 ---
 

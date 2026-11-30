@@ -72,7 +72,7 @@ class MoERuntime(BaseCartridgeRuntime):
         self,
         hpkia_path: Optional[str] = None,
         max_seq: Union[int, str] = "auto",
-        kv_fp8: bool = True,
+        kv_fp8: Union[bool, str] = "auto",
         prefill_mode: str = "auto",
         dyn_thresh: Union[str, float] = "auto",
         verbose: bool = True,
@@ -83,7 +83,7 @@ class MoERuntime(BaseCartridgeRuntime):
         self.hpkia_path: Optional[str] = None
         self.meta: Optional[HPKIAMeta] = None
         self.max_seq: int = 0
-        self.kv_fp8: bool = kv_fp8
+        self.kv_fp8: bool = True
         self.prefill_mode: str = "MoEChunked"
         self.dyn_thresh_req: Union[str, float] = dyn_thresh
         self.dyn_thresh: float = -1.0
@@ -102,7 +102,7 @@ class MoERuntime(BaseCartridgeRuntime):
         self,
         path: str,
         max_seq: Union[int, str] = "auto",
-        kv_fp8: bool = True,
+        kv_fp8: Union[bool, str] = "auto",
         prefill_mode: str = "auto",
     ) -> "MoERuntime":
         if not torch.cuda.is_available():
@@ -123,7 +123,7 @@ class MoERuntime(BaseCartridgeRuntime):
         t0 = time.time()
         self.hpkia_path = str(path)
         self._size_mb = os.path.getsize(path) / (1024 ** 2)
-        self.kv_fp8 = bool(kv_fp8)
+        self.kv_fp8 = True  # MoE Triton SDPA kernel uses packed FP8 KV cache
 
         with HPKIAReader(path, use_mmap=True) as reader:
             meta = reader.header.meta

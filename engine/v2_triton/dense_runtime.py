@@ -52,6 +52,38 @@ from .kernels import (
 # ---------------------------------------------------------------------------
 # Hardware-Aware Policies & Sampling Helpers
 # ---------------------------------------------------------------------------
+def negotiate_kv_dtype(
+    meta: HPKIAMeta,
+    free_vram_mb: float,
+    requested: Union[str, bool] = "auto",
+    requested_max_seq: Union[int, str] = "auto",
+    support_status: str = "cuda_supported",
+    reserve_mb: float = WDDM_SAFE_RESERVE_MB,
+) -> bool:
+    """Returns `kv_fp8` (True=FP8, False=BF16). Prefers BF16 whenever headroom allows."""
+    if isinstance(requested, bool):
+        return requested
+    req = str(requested).strip().lower()
+    if req == "fp8":
+        return True
+    if req == "bf16":
+        return False
+    if req != "auto":
+        raise ValueError(f"Unsupported kv_dtype {requested!r}. Expected 'auto', 'fp8', or 'bf16'.")
+
+    if support_status == "rocm_linux_experimental":
+        return False
+
+    head_dim = meta.dim // meta.n_heads
+    seq_target = int(requested_max_seq) if requested_max_seq != "auto" else 2048
+    kv_bf16_mb = (2 * meta.block_count * meta.n_kv * head_dim * 2 * seq_target) / (1024.0 ** 2)
+    # Use BF16 when VRAM headroom after weights is ample (>= 2 GB, e.g. 3B/7B or >= 12 GB GPUs)
+    # and still leaves enough VRAM for Full prefill + WDDM reserve.
+    if free_vram_mb >= 2000.0 and (free_vram_mb - kv_bf16_mb - reserve_mb) >= PREFILL_FREE_VRAM_THRESHOLD_MB:
+        return False
+    return True
+
+
 def negotiate_max_seq(
     meta: HPKIAMeta,
     free_vram_mb: float,
@@ -134,7 +166,7 @@ class DenseRuntime(BaseCartridgeRuntime):
         self,
         hpkia_path: Optional[str] = None,
         max_seq: Union[int, str] = "auto",
-        kv_fp8: bool = True,
+        kv_fp8: Union[bool, str] = "auto",
         prefill_mode: str = "auto",
         verbose: bool = True,
         allow_unsupported: bool = False,
@@ -146,7 +178,7 @@ class DenseRuntime(BaseCartridgeRuntime):
         self.prefill_mode: str = "Full"
         self.dequant_chunk_n: int = 0
         self.max_seq: int = 0
-        self.kv_fp8: bool = kv_fp8
+        self.kv_fp8: bool = True if kv_fp8 == "auto" else bool(kv_fp8)
         self._last_tps: float = 0.0
         self._last_tokens: int = 0
         self._size_mb: float = 0.0
@@ -159,7 +191,7 @@ class DenseRuntime(BaseCartridgeRuntime):
         self,
         path: str,
         max_seq: Union[int, str] = "auto",
-        kv_fp8: bool = True,
+        kv_fp8: Union[bool, str] = "auto",
         prefill_mode: str = "auto",
     ) -> "DenseRuntime":
         if not torch.cuda.is_available():
@@ -171,16 +203,10 @@ class DenseRuntime(BaseCartridgeRuntime):
                 f"RAM={sys_env.ram_total_mb:.0f} MB | GPU={sys_env.gpu_name} [{sys_env.backend}] | policy={sys_env.support_status}",
                 flush=True,
             )
-            if sys_env.support_status == "rocm_linux_experimental" and kv_fp8:
-                print(
-                    "[WARNING] AMD ROCm (Linux): RDNA3 GPUs lack native FP8; pass --kv-dtype bf16 if FP8 fails.",
-                    flush=True,
-                )
 
         t0 = time.time()
         self.hpkia_path = str(path)
         self._size_mb = os.path.getsize(path) / (1024 ** 2)
-        self.kv_fp8 = bool(kv_fp8)
 
         norms: Dict[str, torch.Tensor] = {}
         objs: Dict[str, Dict[str, Any]] = {}
@@ -278,6 +304,18 @@ class DenseRuntime(BaseCartridgeRuntime):
         self.eos_ids = self.tok.eos_ids()
 
         free_after_weights_mb = torch.cuda.mem_get_info()[0] / (1024 ** 2)
+        self.kv_fp8 = negotiate_kv_dtype(
+            meta,
+            free_after_weights_mb,
+            requested=kv_fp8,
+            requested_max_seq=max_seq,
+            support_status=sys_env.support_status,
+        )
+        if self.verbose and sys_env.support_status == "rocm_linux_experimental" and self.kv_fp8:
+            print(
+                "[WARNING] AMD ROCm (Linux): RDNA3 GPUs lack native FP8; pass --kv-dtype bf16 if FP8 fails.",
+                flush=True,
+            )
         resolved_max_seq = negotiate_max_seq(meta, free_after_weights_mb, kv_fp8=self.kv_fp8, requested=max_seq)
         self.max_seq = resolved_max_seq
 
@@ -448,7 +486,7 @@ class DenseRuntime(BaseCartridgeRuntime):
         if self.verbose:
             print(
                 f"HPKIA v2 Dense ready ({os.path.basename(path)}) in {time.time() - t0:.1f}s | "
-                f"arch={meta.arch} profile={meta.profile} max_seq={self.max_seq} "
+                f"arch={meta.arch} profile={meta.profile} max_seq={self.max_seq} kv={'FP8' if self.kv_fp8 else 'BF16'} "
                 f"prefill={self.prefill_mode} ({self.w_scratch.numel() * 2 / (1024 ** 2):.1f} MB) | "
                 f"CUDA free={free_b / (1024 ** 2):.0f} MB",
                 flush=True,

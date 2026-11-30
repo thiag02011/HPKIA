@@ -12,6 +12,7 @@ from engine.v2_triton.contracts import BaseCartridgeRuntime, HPKIAMeta
 from engine.v2_triton.converter import convert_to_hpkia
 from engine.v2_triton.dense_runtime import (
     DenseRuntime,
+    negotiate_kv_dtype,
     negotiate_max_seq,
     negotiate_prefill_mode,
     sample_next_token,
@@ -46,6 +47,21 @@ class TestDenseRuntimePolicies(unittest.TestCase):
         self.assertEqual(negotiate_max_seq(meta_14b, free_vram_mb=950.0, kv_fp8=True, requested="auto"), 4096)
         self.assertEqual(negotiate_max_seq(meta_14b, free_vram_mb=650.0, kv_fp8=True, requested="auto"), 2048)
         self.assertEqual(negotiate_max_seq(meta_14b, free_vram_mb=2000.0, kv_fp8=True, requested=1024), 1024)
+
+    def test_negotiate_kv_dtype_auto_3b_bf16_vs_14b_fp8(self):
+        meta_3b = HPKIAMeta(arch="qwen2", profile="v11_gptq_g8_l3", block_count=36, dim=2048, ffn_dim=11008, n_heads=16, n_kv=2, eps=1e-6, rope_base=1e6)
+        meta_14b = HPKIAMeta(arch="qwen3", profile="p3c", block_count=40, dim=5120, ffn_dim=17408, n_heads=40, n_kv=8, eps=1e-6, rope_base=1e6)
+        # 3B with ~4.9 GB free -> BF16 (kv_fp8=False)
+        self.assertFalse(negotiate_kv_dtype(meta_3b, free_vram_mb=4900.0, requested="auto"))
+        # 14B on 8 GB with ~950 MB free -> FP8 (kv_fp8=True)
+        self.assertTrue(negotiate_kv_dtype(meta_14b, free_vram_mb=950.0, requested="auto"))
+        # 14B on 16 GB GPU with ~8 GB free -> BF16 (kv_fp8=False)
+        self.assertFalse(negotiate_kv_dtype(meta_14b, free_vram_mb=8000.0, requested="auto"))
+        # Linux AMD ROCm -> BF16 (kv_fp8=False)
+        self.assertFalse(negotiate_kv_dtype(meta_14b, free_vram_mb=950.0, requested="auto", support_status="rocm_linux_experimental"))
+        # Explicit overrides
+        self.assertTrue(negotiate_kv_dtype(meta_3b, free_vram_mb=4900.0, requested="fp8"))
+        self.assertFalse(negotiate_kv_dtype(meta_14b, free_vram_mb=950.0, requested="bf16"))
 
     def test_sampling_greedy_and_stochastic(self):
         logits = torch.tensor([0.1, 5.0, -1.0, 2.0])

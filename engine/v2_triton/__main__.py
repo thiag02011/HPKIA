@@ -66,7 +66,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_chat = sub.add_parser("chat", help="Interactive streaming ChatML terminal session")
     p_chat.add_argument("hpkia", help="Path to .hpkia cartridge")
     p_chat.add_argument("--max-seq", type=_parse_int_or_auto, default="auto", help="Context length or 'auto'")
-    p_chat.add_argument("--kv-dtype", default="fp8", choices=["fp8", "bf16"])
+    p_chat.add_argument("--kv-dtype", default="auto", choices=["auto", "fp8", "bf16"])
     p_chat.add_argument("--prefill-mode", default="auto", choices=["auto", "full", "chunk512"])
     p_chat.add_argument("--dyn-thresh", type=_parse_float_or_auto, default="auto", help="MoE threshold (auto/dyn0/dyn04/float)")
     p_chat.add_argument("--temperature", type=float, default=0.0)
@@ -86,7 +86,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_bench.add_argument("--out", "-o", required=True, help="Output JSON report path")
     p_bench.add_argument("--max-seq", type=_parse_int_or_auto, default="auto")
-    p_bench.add_argument("--kv-dtype", default="fp8", choices=["fp8", "bf16"])
+    p_bench.add_argument("--kv-dtype", default="auto", choices=["auto", "fp8", "bf16"])
     p_bench.add_argument("--prefill-mode", default="auto", choices=["auto", "full", "chunk512"])
     p_bench.add_argument("--dyn-thresh", type=_parse_float_or_auto, default="auto")
     p_bench.add_argument("--he-limit", type=int, default=40)
@@ -159,7 +159,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         run_chat_cli(
             hpkia_path=args.hpkia,
             max_seq=args.max_seq,
-            kv_fp8=(args.kv_dtype == "fp8"),
+            kv_fp8=args.kv_dtype,
             prefill_mode=args.prefill_mode,
             dyn_thresh=args.dyn_thresh,
             temperature=args.temperature,
@@ -175,7 +175,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         rt = load_runtime(
             args.hpkia,
             max_seq=args.max_seq,
-            kv_fp8=(args.kv_dtype == "fp8"),
+            kv_fp8=args.kv_dtype,
             prefill_mode=args.prefill_mode,
             dyn_thresh=args.dyn_thresh,
         )

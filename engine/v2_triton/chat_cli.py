@@ -23,7 +23,7 @@ DEFAULT_SYSTEM_PROMPT = "You are a helpful, accurate, and concise AI assistant."
 def load_runtime(
     path: str,
     max_seq: Union[int, str] = "auto",
-    kv_fp8: bool = True,
+    kv_fp8: Union[bool, str] = "auto",
     prefill_mode: str = "auto",
     dyn_thresh: Union[str, float] = "auto",
     verbose: bool = True,
@@ -212,7 +212,7 @@ class ChatSession:
 def run_chat_cli(
     hpkia_path: str,
     max_seq: Union[int, str] = "auto",
-    kv_fp8: bool = True,
+    kv_fp8: Union[bool, str] = "auto",
     prefill_mode: str = "auto",
     dyn_thresh: Union[str, float] = "auto",
     temperature: float = 0.0,
