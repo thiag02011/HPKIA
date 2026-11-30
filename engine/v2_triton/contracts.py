@@ -1,3 +1,12 @@
+# Copyright 2026 HPKIA Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+
 """Core data models, JSON Schema validation, and internal interfaces for HPKIA v2.0.
 
 Implements Section 8 (Data Structs / JSON Schemas) and Section 9 (Interface Contracts)

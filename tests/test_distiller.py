@@ -1,3 +1,12 @@
+# Copyright 2026 HPKIA Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+
 """Phase 2 TDD Tests: Distiller (Auto --train-from, V11 GPTQ-RVQ, V12 KD Dense Qwen3 & MoE)."""
 
 from __future__ import annotations

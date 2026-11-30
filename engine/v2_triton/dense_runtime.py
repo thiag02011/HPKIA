@@ -1,3 +1,12 @@
+# Copyright 2026 HPKIA Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+
 """HPKIA v2.0 Hardware-Aware Dense Runtime (Qwen2.5 & Qwen3 with QK-Norm).
 
 Implements RF-03, RNF-02, RNF-03, and BaseCartridgeRuntime:

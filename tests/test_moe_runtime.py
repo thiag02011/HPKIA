@@ -1,3 +1,12 @@
+# Copyright 2026 HPKIA Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+
 """Phase 3 TDD Tests: Hardware-Aware Pure-Binary MoERuntime (Zero Pickle, Auto dyn0 Post-KD)."""
 
 from __future__ import annotations
