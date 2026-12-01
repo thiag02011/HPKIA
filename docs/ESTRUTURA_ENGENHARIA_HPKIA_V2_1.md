@@ -1,10 +1,12 @@
-# Estrutura de Engenharia Oficial — Sistema `.hpkia v2.0` (`Control Plane Go + Engine GPU`)
+# Estrutura de Engenharia Oficial — Módulo Separado `HPKIA v2.1` (`Control Plane Go + IPC Worker GPU`)
 
-Este documento especifica a arquitetura de engenharia de software da versão oficial **`hpkia`**, cobrindo as **11 etapas de especificação, modelagem, contratos e implementação** para unificar ingestão, otimização assimétrica modular (`V11` / `V12`), execução *hardware-aware* e serviço LAN compatível com OpenAI e Ollama.
+Este documento especifica a arquitetura de engenharia de software do módulo **`HPKIA v2.1` (`hpkia-v2.1-node`)**, projetado para viver em **repositório/pasta separada** do núcleo Python/Triton (`main v2/`), cobrindo as **11 etapas de especificação, modelagem, contratos e implementação** para unificar catálogo SQLite WAL, downloader paralelo, supervisão *hardware-aware* via IPC e serviço LAN compatível com OpenAI e Ollama — já preparado como base inalterada para o motor nativo **`v3.0` (`C++20/CUDA/HIP`)**.
 
 > **Referências complementares:**
-> - Pilares de migração e visão de produto: [`MIGRACAO_VERSAO_OFICIAL_HPKIA.md`](MIGRACAO_VERSAO_OFICIAL_HPKIA.md)
-> - Arquitetura dos kernels Triton e benchmarks reais: [`HPKIA_V2_ARQUITETURA_E_BENCHMARKS.md`](HPKIA_V2_ARQUITETURA_E_BENCHMARKS.md)
+> - Guia prático de perfis, modelos maiores e passo a passo de implementação separada da `v2.1`: [`GUIA_PRATICO_ESCALA_E_ROADMAP_HPKIA.md`](GUIA_PRATICO_ESCALA_E_ROADMAP_HPKIA.md)
+> - Pilares de migração e visão `v2.0 → v2.1 → v3.0`: [`MIGRACAO_VERSAO_OFICIAL_HPKIA.md`](MIGRACAO_VERSAO_OFICIAL_HPKIA.md)
+> - Especificação do motor nativo `v3.0` (`C++20/CUDA/HIP`): [`ARQUITETURA_HPKIA_V3_NATIVA.md`](ARQUITETURA_HPKIA_V3_NATIVA.md)
+> - Arquitetura dos kernels Triton e benchmarks reais da `v2.0`: [`HPKIA_V2_ARQUITETURA_E_BENCHMARKS.md`](HPKIA_V2_ARQUITETURA_E_BENCHMARKS.md)
 
 ---
 
@@ -22,8 +24,8 @@ Este documento especifica a arquitetura de engenharia de software da versão ofi
 
 | Código | Descrição Funcional |
 | :--- | :--- |
-| **RF-01 — Ingestão Unificada** | Aceitar origem por repositório/arquivo Hugging Face (`hf://owner/repo:file.gguf` ou URL HTTP), manifesto local do Ollama (`OLLAMA_MODELS`) ou caminho `.gguf` local, validando checksum SHA-256 e extraindo metadados arquiteturais (`qwen2`, `qwen3` QK-Norm, `qwen2moe`) + tokenizador BPE. |
-| **RF-02 — Conversão Assimétrica Modular** | Converter pesos originais para cartucho binário `.hpkia` com alocação por perfil (`p1`, `p2`, `p3b`, `p3b_plus`, `p3c`, `moe_asym`), registrando manifesto JSON e hashes de integridade. |
+| **RF-01 — Ingestão Unificada** | Aceitar origem por repositório/arquivo Hugging Face (`hf://owner/repo/file.gguf` ou URL HTTP), manifesto local do Ollama (`ollama://`) ou caminho `.gguf` local (`Q8_0`/`BF16`/`FP16`), validando checksum SHA-256 e extraindo metadados arquiteturais (`qwen2`, `qwen3` QK-Norm, `llama`, `mistral`, `qwen2moe`) + tokenizador BPE. |
+| **RF-02 — Conversão Assimétrica Modular** | Converter pesos originais para cartucho binário `.hpkia` com alocação por perfil (`p1`, `p2`, `p3a`, `p3b`, `p3b_plus`, `p3c`, `p3d`, `p3d_plus`, `v11_gptq`, `moe_asym`), registrando manifesto JSON e hashes de integridade. |
 | **RF-03 — Refinamento Opcional (`V11` + `V12 KD`)** | Permitir habilitar estágios modulares de calibração GPTQ-RVQ (`V11`) e destilação `KL-Div` nos centróides (`V12 KD`) com cache de logits `FP16` e congelamento automático de prefixo (`--train-from`) conforme VRAM livre. |
 | **RF-04 — Negociação *Hardware-Aware*** | Detectar fabricante de GPU (`NVIDIA CUDA` / `AMD ROCm`), VRAM total e VRAM realmente livre pós-compositor (ex.: Windows WDDM), calculando automaticamente `max_seq`, `kv_dtype` (`fp8`/`bf16`), modo de Prefill (`Full` se `free >= 400 MB`, `Chunk512` se `< 400 MB`) e política MoE (`dyn0` pós-KD). |
 | **RF-05 — Controle Fino Explícito** | Permitir ao usuário sobrescrever via CLI ou payload JSON qualquer parâmetro negociado (`max_seq`, `kv_dtype`, `prefill_mode`, `temperature`, `top_p`, `top_k`, `thinking`, `dyn_thresh` e acoplamento opcional de `--draft`). |
@@ -84,15 +86,15 @@ O sistema é dividido em **6 serviços internos de domínio** desacoplados:
 
 ---
 
-## 6. Estrutura
+## 6. Estrutura (Módulo Separado `hpkia-v2.1-node/`)
 
-Organização física oficial adotada sob **Clean Architecture / Hexagonal** (`cmd/`, `internal/`, `pkg/` + camada GPU plugável `engine/`):
+Organização física oficial recomendada sob **Clean Architecture / Hexagonal** em **repositório/pasta independente** de `main v2/`, consumindo o motor Python `v2.0` como pacote instalado (`pip install -e "../main v2"`) via `bridge/pyworker_v2.py` hoje e o executável nativo `hpkia-worker-v3` (`C++20/CUDA/HIP`) no futuro:
 
 ```text
-hpkia/
+hpkia-v2.1-node/                          # Módulo Go independente (sem poluir main v2/)
 ├── cmd/
 │   └── hpkia/
-│       └── main.go                       # Entrypoint único (CLI: pull, pack, distill, run, serve, bench)
+│       └── main.go                       # Entrypoint único (CLI: pull, pack, distill, run, serve, bench, ps)
 ├── internal/
 │   ├── domain/                           # Entidades puras, erros e regras Hardware-Aware (zero deps externas)
 │   │   ├── cartridge.go                  # Structs CartridgeArtifact, BinaryHeader, TensorIndexEntry
@@ -102,7 +104,7 @@ hpkia/
 │   ├── application/
 │   │   ├── ports/                        # Contratos das interfaces (Inbound/Outbound Ports)
 │   │   │   ├── downloader.go
-│   │   │   ├── engine_worker.go
+│   │   │   ├── engine_worker.go          # Contrato IPC agnóstico (v2.0 Python hoje / v3.0 C++ depois)
 │   │   │   ├── hardware_probe.go
 │   │   │   └── repositories.go
 │   │   └── usecases/                     # Casos de uso concretos orquestrando domínio + ports
@@ -114,25 +116,16 @@ hpkia/
 │       │   ├── cli/                      # Comandos Cobra/flag para terminal
 │       │   └── httpapi/                  # Gateway LAN unificado (OpenAI /v1/* + Ollama /api/* + Auth)
 │       └── outbound/
-│           ├── db/                       # Repositórios SQLite (WAL) / PostgreSQL (database/sql + sqlc)
-│           ├── hf/                       # Cliente Hugging Face multi-thread + resolvedor Ollama blobs
+│           ├── db/                       # Repositórios SQLite (WAL, modernc.org/sqlite) / PostgreSQL
+│           ├── hf/                       # Cliente Hugging Face multi-range + resolvedor Ollama blobs
 │           ├── gpuprobe/                 # Sonda NVML/nvidia-smi + rocm-smi + heurística WDDM
-│           └── worker/                   # Adaptador IPC (JSON-RPC / gRPC) para Engine v2.0 (e v3.0)
+│           └── worker/                   # Supervisor Go + cliente NDJSON IPC (stdio / Named Pipe)
 ├── pkg/
-│   └── hpkiaformat/                      # Parser/Writer público (Apache 2.0) do formato binário HPKIA
-├── engine/
-│   ├── v2_triton/                        # Motor de referência portátil Python/Triton (Apache 2.0)
-│   │   ├── worker_server.py              # Daemon GPU chamado pelo Control Plane Go
-│   │   ├── dense_runtime.py              # Evolução limpa de hpkia_v2_engine.py (Qwen2.5 / Qwen3)
-│   │   ├── moe_runtime.py                # Evolução limpa de moe_hpkia.py (formato binário mmap)
-│   │   ├── converter.py                  # Conversão assimétrica + calibração RMS (incl. QK-Norm)
-│   │   ├── gptq_v11.py                   # Compensação V11 GPTQ-RVQ Cholesky
-│   │   └── distill_v12.py                # V12 Codebook KD modular (--train-from auto)
-│   └── v3_native/                        # Placeholder contratual para engine C++20/CUDA/HIP futura
+│   └── hpkiaformat/                      # Parser Go zero-copy (Apache 2.0) do header binário HPKIA v2.0
+├── bridge/
+│   └── pyworker_v2.py                    # Adaptador fino (~120 linhas) importando `engine.v2_triton`
 ├── migrations/
 │   └── 001_initial_schema.up.sql         # DDL versionado (SQLite + PostgreSQL compatível)
-├── specs/
-│   └── hpkia_v2_format.schema.json       # JSON Schema oficial do cabeçalho binário + relatórios bench
 ├── go.mod
 └── LICENSE                               # Apache License 2.0
 ```

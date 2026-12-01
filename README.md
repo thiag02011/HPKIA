@@ -1,6 +1,6 @@
 # HPKIA v2.0 — Núcleo Aberto Enxuto (Python / Triton, Apache 2.0)
 
-Versão oficial **`v2.0`** do motor **`.hpkia`**: conversor assimétrico (`FWHT128` + `RVQ`), destilador in-GPU (`V11 GPTQ-RVQ` + `V12 Codebook KD`), runtime *hardware-aware* (`KV BF16/FP8` automático, `Full` vs. `Chunk512` e `dyn0` pós-KD no MoE), diagnóstico de ambiente (`doctor`), Chat CLI interativo em streaming e suíte de benchmark com saída JSON validada por schema.
+Versão oficial **`v2.0`** do motor **`.hpkia`**: conversor assimétrico (`FWHT128` + `RVQ`), destilador in-GPU (`V11 GPTQ-RVQ` + `V12 Codebook KD`), runtime *hardware-aware* (`KV BF16/FP8` automático, `Full` vs. `Chunk512` e `dyn0` pós-KD no MoE), diagnóstico de ambiente (`doctor`), validador estrutural (`check`), Chat CLI interativo em streaming e suíte de benchmark com saída JSON validada por schema — **100% binário puro (zero `pickle`) tanto em modelos Densos quanto MoE**.
 
 ---
 
@@ -8,10 +8,10 @@ Versão oficial **`v2.0`** do motor **`.hpkia`**: conversor assimétrico (`FWHT1
 
 | Plataforma / Arquitetura | GPU / Backend | Status na `v2.0` | Observação |
 | :--- | :--- | :---: | :--- |
-| **Windows (`x86_64`)** | **NVIDIA CUDA** | ✅ **Suportado** | Requer **`triton-windows`**. Auto-ajusta `Full` vs. `Chunk512` ao teto WDDM. |
-| **Linux (`x86_64`)** | **NVIDIA CUDA** | ✅ **Suportado** | Máxima folga de VRAM em modo *headless/compute*. |
-| **Linux (`x86_64`)** | **AMD ROCm** | ⚠️ **Experimental** | Use `--kv-dtype bf16` e perfis densos (`p3b`/`p3c`) em RDNA3 sem FP8 nativo. |
-| **Windows (`x86_64`)** | **AMD GPU** | ❌ **Bloqueado** | Bloqueado no boot (`Triton/ROCm` não possui paridade no Windows). |
+| **Windows (`x86_64`)** | **NVIDIA CUDA** | ✅ **Suportado** | Requer **`triton-windows`**. Auto-ajusta `Full` vs. `Chunk512` ao teto WDDM (`~7,03 GB` em placas de 8 GB). |
+| **Linux (`x86_64`)** | **NVIDIA CUDA** | ✅ **Suportado** | Máxima folga de VRAM (`+600–750 MB` vs. WDDM) em modo *headless/compute*. |
+| **Linux (`x86_64`)** | **AMD ROCm** | ⚠️ **Experimental** | Use `--kv-dtype bf16` e perfis sem `FP8` (`p1`/`p3b`/`p3c`) em RDNA3 sem FP8 nativo. |
+| **Windows (`x86_64`)** | **AMD GPU** | ❌ **Bloqueado na `v2.0`** | Bloqueado no boot (`Triton/ROCm` sem paridade no Windows; previsto nativamente via **AMD HIP SDK** na `v3.0`). |
 | **`ARM` (`arm64` / `aarch64`)** | Apple Silicon / Snapdragon / ARM64 | ❌ **Fora da `v2.0`** | Bloqueado por padrão por exigir stack `x86_64` + CUDA/ROCm. |
 
 ---
@@ -20,20 +20,20 @@ Versão oficial **`v2.0`** do motor **`.hpkia`**: conversor assimétrico (`FWHT1
 
 O conversor e o runtime lêem dimensões (`dim`, `ffn_dim`, `block_count`, `n_heads`, `n_kv`, `head_dim`, `eps`, `rope_base`, `QK-Norm` e `biases` opcionais) dinamicamente do GGUF/cabeçalho `.hpkia`, permitindo converter qualquer tamanho compatível das famílias abaixo:
 
-| Arquitetura (`general.architecture`) | Exemplos | Template de Chat / EOS |
+| Arquitetura (`general.architecture`) | Exemplos Validados / Compatíveis | Template de Chat / EOS |
 | :--- | :--- | :--- |
-| **`qwen2`** | Qwen2.5 (`0.5B`, `3B`, `7B`, `14B`, `32B`...) | ChatML (`<\|im_end\|>`, `<\|endoftext\|>`) |
-| **`qwen3`** | Qwen3 (`0.6B`, `1.7B`, `4B`, `8B`, `14B`, `32B`..., com `QK-Norm` e `head_dim` explícito) | ChatML + `/no_think` ou `--thinking` |
-| **`llama`** | Llama 3 / 3.1 / 3.2 (Dense SwiGLU + GQA) | Llama 3 (`<\|eot_id\|>`, `<\|end_of_text\|>`) |
-| **`mistral`** | Mistral Dense (SwiGLU + GQA) | Mistral Instruct (`[INST] ... [/INST]`, `</s>`) |
-| **`qwen2moe`** | Qwen1.5-MoE-A2.7B *(única família MoE na `v2.0`; `mixtral`/`qwen3moe` no próximo ciclo)* | ChatML (`<\|im_end\|>`, `<\|endoftext\|>`) |
+| **`qwen2`** | Qwen2.5 & Qwen2.5-Coder (`0.5B`, `3B`, `7B`, `14B`, `32B`, `72B`), DeepSeek-R1-Distill-Qwen | ChatML (`<\|im_end\|>`, `<\|endoftext\|>`) |
+| **`qwen3`** | Qwen3 (`0.6B`, `1.7B`, `4B`, `8B`, `14B`, `32B`, com `QK-Norm` e `head_dim` explícito) | ChatML + `/no_think` ou `--thinking` |
+| **`llama`** | Llama 3 / 3.1 / 3.2 / 3.3 (`3B`, `8B`, `70B` — Dense SwiGLU + GQA, incl. fine-tunes ChatML como Hermes-3) | Llama 3 (`<\|eot_id\|>`, `<\|end_of_text\|>`) ou auto-ChatML |
+| **`mistral`** | Mistral Dense (`Mistral-7B`, `Mistral-Nemo-12B`, `Mistral-Small-24B` — SwiGLU + GQA) | Mistral Instruct (`[INST] ... [/INST]`, `</s>`) ou auto-ChatML |
+| **`qwen2moe`** | Qwen1.5-MoE-A2.7B *(família MoE ativa na `v2.0`; `qwen3moe` / `Qwen3-30B-A3B` e `mixtral` mapeados no próximo ciclo)* | ChatML (`<\|im_end\|>`, `<\|endoftext\|>`) |
 
 **Requisitos estruturais verificados automaticamente** (via `check` ou antes de iniciar o `pack`):
 - Bloco Transformer **RMSNorm + RoPE + GQA + SwiGLU** (`gate`, `up`, `down`);
 - `embedding_length` (`dim`), `feed_forward_length` (`ffn_dim`) e `n_heads * head_dim` múltiplos de **`128`** (para os kernels `FWHT128` e `RVQ`);
 - `n_heads` divisível por `n_kv` e `head_dim` (lido de `attention.key_length` ou da projeção Q) em `{32, 64, 128, 256}`.
 
-Antes de converter qualquer variação nova, você pode testar a compatibilidade sem comprimir:
+Antes de converter qualquer variação nova, teste a compatibilidade instantaneamente (sem usar GPU):
 ```powershell
 python -m engine.v2_triton check modelo.gguf
 ```
@@ -42,21 +42,22 @@ python -m engine.v2_triton check modelo.gguf
 
 ## Perfis de Compressão (`--profile`)
 
-> **Regra prática de entrada:** converta sempre a partir de um GGUF **`Q8_0`**, **`BF16`** ou **`FP16`**. Comprimir um GGUF já `Q4_K_M` gera dupla perda de quantização.
+> **Regra de ouro de entrada:** converta sempre a partir de um GGUF **`Q8_0`**, **`BF16`** ou **`FP16`**. Comprimir um GGUF já quantizado em `Q4_K_M` propaga ruído na rotação `FWHT128` e causa dupla perda de quantização.
 
-| Perfil | Atenção (`attn_*`) | FFN (`gate` / `up` / `down`) | `output.weight` | Calibração RMS | Quando usar |
-| :--- | :--- | :--- | :--- | :---: | :--- |
-| **`p2`** | `FP8` (E4M3) | `RVQ G=4, L=2` (`blk.0` em `L=3`) | `RVQ G=4, L=3` | ❌ | Modelos `0.5B–3B` e `Llama`: máxima velocidade e estabilidade sem calibração/KD. |
-| **`p1`** | `RVQ G=4, L=3` | `RVQ G=4, L=2` (`blk.0` em `L=3`) | `RVQ G=4, L=3` | ❌ | Variante `G=4` pura (sem `FP8` nos pesos de atenção). |
-| **`p3a`** | `RVQ G=4, L=3` | `RVQ G=8, L=3` | `RVQ G=8, L=3` | ❌ | `G=8` uniforme em 3 estágios sem etapa de calibração. |
-| **`p3b`** | `RVQ G=4, L=3` | `RVQ G=8, L=2` | `RVQ G=8, L=2` | ✅ (32 prompts) | Máxima compressão em `7B–14B` (menor tamanho em disco/VRAM). |
-| **`p3b_plus`** | `RVQ G=4, L=3` | `blk.0` em `G=8, L=4`; demais `G=8, L=2` | `RVQ G=8, L=4` | ✅ (32 prompts) | Igual ao `p3b`, reforçando camada 0 e `lm_head`. |
-| **`p3c`** *(padrão)* | `RVQ G=4, L=3` | `blk.0` `G=8, L=4`; `ffn_down` `L=3`; `gate/up` `L=2` | `RVQ G=8, L=4` | ✅ (32 prompts) | Melhor equilíbrio qualidade/VRAM para `14B` em 8 GB (`Qwen3-14B`). |
-| **`p3d`** | `GPTQ G=8, L=3` | `blk.0` `G=8, L=3`; demais `G=8, L=2` (Cholesky) | `RVQ G=8, L=3` | Hessiana | Compactação máxima em `14B` (`~4,40 GB`), liberando `8K KV BF16` em 8 GB WDDM (`32,3 tok/s`). |
-| **`v11_gptq`** | `FP8` / GPTQ-RVQ | `GPTQ-RVQ G=8, L=3` (Cholesky 128) | `RVQ` | Hessiana | Compensação GPTQ para modelos pequenos (`<= 3B`), base para `V12 KD`. |
-| **`moe_asym`** | `FP8` | `shexp` em `FP8`; *hot experts* `G=8, L=3`; *cold* `G=8, L=2` | `FP8` | ❌ | Exclusivo para `qwen2moe` (`Qwen1.5-MoE-A2.7B`). |
+| Perfil | Atenção (`attn_*`) | FFN (`gate` / `up` / `down`) | `output.weight` | Calibração | `bpw` GPU* | Quando usar |
+| :--- | :--- | :--- | :--- | :---: | :---: | :--- |
+| **`p2`** | `FP8` (E4M3) | `RVQ G=4, L=2` (`blk.0` em `L=3`) | `RVQ G=4, L=3` | ❌ | `~5,05` | **Padrão para `0.5B–7B/8B`** e `Llama`/`Mistral` pequenos: máxima velocidade e fidelidade sem KD. |
+| **`p1`** | `RVQ G=4, L=3` | `RVQ G=4, L=2` (`blk.0` em `L=3`) | `RVQ G=4, L=3` | ❌ | `~4,65` | Variante `G=4` pura sem `FP8` (útil em GPUs sem `FP8` nativo, ex.: RDNA3). |
+| **`p3a`** | `RVQ G=4, L=3` | `RVQ G=8, L=3` | `RVQ G=8, L=3` | ❌ | `~3,80` | `G=8` uniforme em 3 estágios para conversão rápida sem calibração em `12 GB+`. |
+| **`p3b`** | `RVQ G=4, L=3` | `RVQ G=8, L=2` | `RVQ G=8, L=2` | RMS (32 prompts) | `~2,98` | Alta compressão uniforme em `7B–14B` (`100%` `RULER 8K` no `Qwen2.5-14B`). |
+| **`p3b_plus`** | `RVQ G=4, L=3` | `blk.0` em `G=8, L=4`; demais `G=8, L=2` | `RVQ G=8, L=4` | RMS (32 prompts) | `~3,05` | Igual ao `p3b`, reforçando `blk.0` e `lm_head` por apenas `+85 MB`. |
+| **`p3c`** *(padrão)* | `RVQ G=4, L=3` | `blk.0` `G=8, L=4`; `ffn_down` `L=3`; `gate/up` `L=2` | `RVQ G=8, L=4` | RMS (32 prompts) | `~3,30` | **Maior qualidade *zero-KD* para `14B`** em 8 GB (`1K–2K KV`) ou `32B` em 16 GB. |
+| **`p3d`** | `GPTQ G=8, L=3` | `blk.0` `G=8, L=3`; demais `G=8, L=2` (Cholesky) | `RVQ G=8, L=3` | Hessiana (`V11`) | **`~2,38`** | **Menor tamanho e maior contexto/velocidade em `14B`** (`4,40 GB`, **`32,2 tok/s`**, **`8K KV BF16`** em 8 GB). |
+| **`p3d_plus`** | `GPTQ G=8, L=3` | `blk.0` `L=3`; `ffn_down` `GPTQ L=3`; `gate/up` `L=2` | `RVQ G=8, L=3` | Hessiana (`V11`) | `~2,66` | **Equilíbrio entre `p3d` e `p3c`:** compensação Cholesky + proteção `L=3` na `ffn_down` (`~4,88 GB` em `14B`, `8K KV FP8`). |
+| **`v11_gptq`** | `FP8` (E4M3) | `GPTQ-RVQ G=8, L=3` (Cholesky 128) | `FP8` | Hessiana (`V11`) | `~4,10` | **Obrigatório para `G=8` em modelos `<= 3B` (`dim <= 2048`)**, base ideal para `V12 KD`. |
+| **`moe_asym`** | `FP8` (E4M3) | `shexp` em `FP8`; *hot experts* `G=8, L=3`; *cold* `G=8, L=2` | `FP8` | Roteamento | `~2,65` | Exclusivo para modelos esparsos `qwen2moe` (`Qwen1.5-MoE-A2.7B`). |
 
-- **`G=4` vs. `G=8`:** cada estágio usa codebook de 256 centróides (8 bits por índice) + `rblk` (BF16 por bloco de 128). No `G=4` (4 pesos por índice) cada estágio custa **`2 bpw`** (`L=2` ≈ **`4,25 bpw`**, `L=3` ≈ **`6,125 bpw`**); no `G=8` (8 pesos por índice) cada estágio custa **`1 bpw`** (`L=2` ≈ **`2,125 bpw`**, `L=3` ≈ **`3,125 bpw`**), alcançando maior taxa de compressão.
+- **`G=4` vs. `G=8` (`*bpw GPU` exclui `token_embd`, mantido em CPU pinned RAM):** cada estágio usa codebook de `256` centróides (`8 bits` por índice) + `rblk` (`BF16` por bloco de `128` = `0,125 bpw`). No `G=4` (`4` pesos/índice) cada estágio custa **`2 bpw`** (`L=2 ≈ 4,13 bpw`, `L=3 ≈ 6,13 bpw`); no `G=8` (`8` pesos/índice) cada estágio custa **`1 bpw`** (`L=2 ≈ 2,13 bpw`, `L=3 ≈ 3,13 bpw`, `L=4 ≈ 4,13 bpw`).
 
 ---
 
@@ -97,15 +98,9 @@ pip install -U "triton>=3.0"
 pip install -e ".[bench]"
 ```
 
-**Links úteis das dependências:**
-- PyTorch (seletor oficial CUDA/ROCm): https://pytorch.org/get-started/locally/
-- Triton Windows: https://github.com/woct0rdho/triton-windows
-- Triton Linux (oficial): https://github.com/triton-lang/triton
-- AMD ROCm Linux: https://rocm.docs.amd.com/projects/install-on-linux/en/latest/
-
 ---
 
-## Estrutura
+## Estrutura do Repositório
 
 ```text
 main v2/
@@ -114,19 +109,19 @@ main v2/
 │       ├── __init__.py
 │       ├── __main__.py        # CLI: doctor | check | pack | distill | chat | bench | inspect | repack-moe
 │       ├── env_check.py       # Probe CPU/RAM/GPU/SO, deps e bloqueio Windows+AMD / ARM
-│       ├── contracts.py       # Dataclasses, validador JSON Schema e ABCs internas
+│       ├── contracts.py       # Dataclasses, validador JSON Schema Draft-2020-12 e ABCs internas
 │       ├── format.py          # Container binário HPKIA (mmap, zero pickle), GGUF e BPE
 │       ├── kernels.py         # Kernels Triton autocontidos (Dense + MoE)
 │       ├── converter.py       # Validador check + conversor local / hf:// / ollama:// (p1..p3c, moe_asym)
-│       ├── distiller.py       # V11 GPTQ-RVQ e V12 Codebook KD (--train-from automático)
+│       ├── distiller.py       # Perfis p3d/p3d_plus/v11_gptq (Cholesky) e V12 Codebook KD (--train-from auto)
 │       ├── dense_runtime.py   # DenseRuntime (Qwen2.5 / Qwen3 / Llama / Mistral, Full/Chunk512)
 │       ├── moe_runtime.py     # MoERuntime (binário puro, dyn0 pós-KD automático)
-│       ├── chat_cli.py        # REPL interativo ChatML em streaming
-│       └── bench_json.py      # Suíte speed/prefill/humaneval/gsm8k/ruler8k -> JSON
-├── benchmarks/                # Relatórios JSON gerados
-├── specs/                     # Schemas JSON oficiais (format & bench)
-├── tests/                     # Suíte TDD e mocks (mock_gguf, mock_cuda, mock_runtime)
-└── docs/                      # Documentação técnica e arquitetura
+│       ├── chat_cli.py        # REPL interativo ChatML/Llama/Mistral em streaming
+│       └── bench_json.py      # Suíte speed/prefill/humaneval/gsm8k/ruler8k -> JSON validado
+├── benchmarks/                # Relatórios JSON públicos validados contra o schema v2.0
+├── specs/                     # Schemas JSON oficiais (hpkia_v2_format & hpkia_v2_bench)
+├── tests/                     # 55 testes TDD e mocks sintéticos (mock_gguf, mock_cuda, mock_runtime)
+└── docs/                      # Guias práticos, escala de modelos e arquitetura v2.0 -> v2.1 -> v3.0
 ```
 
 ---
@@ -136,18 +131,19 @@ main v2/
 ```powershell
 # 0. Verificar sistema (CPU, RAM, GPU, política CUDA/ROCm e dependências) e compatibilidade do modelo
 python -m engine.v2_triton doctor
-python -m engine.v2_triton check modelo.gguf
+python -m engine.v2_triton check modelo_q8_0.gguf
 
 # 1. Converter GGUF (ou hf://org/repo/model.gguf ou ollama://qwen2.5:14b) para .hpkia v2.0
-python -m engine.v2_triton pack modelo.gguf --out qwen3_14b_p3c.hpkia --profile p3c
+#    Use --profile p3c (máxima qualidade zero-KD) ou --profile p3d / p3d_plus (máximo contexto/velocidade em 8 GB)
+python -m engine.v2_triton pack modelo_q8_0.gguf --out qwen3_14b_p3c.hpkia --profile p3c
 
-# 2. (Opcional) Destilar codebooks in-GPU (V12 KD com --train-from automático)
-python -m engine.v2_triton distill qwen3_14b_p3c.hpkia --teacher modelo.gguf --out qwen3_14b_p3c_kd50.hpkia --steps 50
+# 2. (Opcional) Destilar codebooks in-GPU (V12 KD com --train-from automático e professor FP16 em streaming)
+python -m engine.v2_triton distill qwen3_14b_p3c.hpkia --teacher modelo_q8_0.gguf --out qwen3_14b_p3c_kd50.hpkia --steps 50
 
-# 3. Conversar em streaming no terminal (interação única com "Cache limpo." e --repetition-penalty 1.1 por padrão; passe --keep-history para multi-turno)
+# 3. Conversar em streaming no terminal (interação única por padrão; passe --keep-history para multi-turno)
 python -m engine.v2_triton chat qwen3_14b_p3c.hpkia --max-seq auto --temperature 0.0
 
-# 4. Gerar relatório JSON oficial de benchmark (ou --tests speed,prefill,ruler8k)
+# 4. Gerar relatório JSON oficial de benchmark (speed,prefill,humaneval,gsm8k,ruler8k,all)
 python -m engine.v2_triton bench qwen3_14b_p3c.hpkia --tests speed,prefill,humaneval,gsm8k --out benchmarks/report.json
 
 # 5. Inspecionar cabeçalho binário (CPU-only) ou migrar MoE legado pickle -> binário puro
@@ -157,15 +153,37 @@ python -m engine.v2_triton repack-moe legado_moe.hpkia --out moe_bin.hpkia --ggu
 
 ---
 
-## Resultados Validados na RTX 5060 (8 GB VRAM / Windows WDDM)
+## Resultados Validados na RTX 5060 (8 GB VRAM / Windows 11 WDDM)
 
-| Modelo / Perfil | Disco | Prefill (`512t`) | Decode (`M=1`) | Qualidade Validada |
+Relatórios brutos auditáveis disponíveis na pasta [`benchmarks/`](benchmarks/):
+
+| Modelo / Perfil | Disco | Prefill (`512t`) | Decode (`M=1`) | Qualidade Validada (`HumanEval` / `GSM8K` / `RULER`) |
 | :--- | :---: | :---: | :---: | :--- |
-| **`Qwen3-14B p3c`** *(sem KD)* | `5.839 MB` | **`0,82s–1,18s`** (`433–623 tok/s`) | **`17,28–24,05 tok/s`** (`1K–2K KV`) | **`87,50%`** `HumanEval-40`, **`76,67%`** `GSM8K-30` |
-| **`Qwen3-14B p3d`** *(sem KD)* | **`4.401 MB`** | **`0,55s`** (`930,7 tok/s`) | **`32,29 tok/s`** (`2K KV BF16`) | **`85,00%`** `HumanEval-20`, **`53,33%`** `GSM8K-15` |
-| **`Qwen2.5-14B p3b`** | `5.419 MB` | `1,26s` (`405 tok/s`, `Chunk512`) | **`23,59 tok/s`** (`Solo`) | **`100,0%` (`12/12`)** no **`RULER 8K`** |
+| **`Qwen3-14B p3c`** *(sem KD)* | `5.839 MB` | **`0,82s`** (`623,1 tok/s`) | **`24,65 tok/s`** (`2K KV FP8`) | **`78,05%`** `HumanEval-164 (Full)`, **`85,00%`** `GSM8K-100` |
+| **`Qwen3-14B p3d_plus`** *(V11, sem KD)* | `4.815 MB` | **`0,56s`** (**`917,5 tok/s`**) | **`29,03 tok/s`** (`8K KV FP8`) | **`65,24%`** `HumanEval-164 (Full)`, **`77,00%`** `GSM8K-100`, **`100%`** `RULER 8K` |
+| **`Qwen3-14B p3d`** *(V11, sem KD)* | **`4.401 MB`** | **`0,54s`** (**`943,5 tok/s`**) | **`31,71–32,29 tok/s`** (**`8K KV BF16`**) | **`65,85%`** `HumanEval-164 (Full)`, **`71,00%`** `GSM8K-100`, **`100%`** `RULER 8K` |
+| **`Qwen2.5-14B p3b`** *(sem KD)* | `5.419 MB` | `1,26s` (`405 tok/s`, `Chunk512`) | **`23,59 tok/s`** (`1K`) / `7,72` (`8K`) | **`100,0%` (`12/12`)** no **`RULER 8K`** (`KV FP8`) |
+| **`Qwen2.5-7B p2`** *(HPKIA v2)* | `4.338 MB` | **`0,77s`** (`664,1 tok/s`) | **`31,50 tok/s`** (**`8K KV BF16`**) | **`76,22%`** `HumanEval-164 (Full)`, **`87,00%`** `GSM8K-100`, **`100%`** `RULER 8K` |
+| **`Qwen2.5-7B` (`Q4_K_M` Ollama)** *(baseline)* | `~4,7 GB` | — | `~60,66 tok/s` *(llama.cpp)* | **`82,32%`** `HumanEval-164 (Full)`, **`92,00%`** `GSM8K-100`, **`100%`** `RULER 8K` |
+| **`Qwen2.5-3B p2`** *(HPKIA v2)* | `1.863 MB` | **`0,37s`** (**`1.382 tok/s`**) | **`65,18 tok/s`** (**`8K KV BF16`**) | **`59,76%`** `HumanEval-164 (Full)`, **`72,50%`** `GSM8K-200`, **`100%`** `RULER 8K & 16K` (`75%` em `32K`) |
+| **`Qwen2.5-3B` (`Q4_K_M` Ollama)** *(baseline)* | `~1,9 GB` | — | `~109,58 tok/s` *(llama.cpp)* | **`65,24%`** `HumanEval-164 (Full)`, **`77,50%`** `GSM8K-200`, `83,33%` `RULER 8K` |
 | **`Qwen1.5-MoE-A2.7B KD50`** (`dyn0`) | `5.590 MB` | — | **`71,73 tok/s`** (`76,91` `dyn04`) | **`46,67%`** `GSM8K-30`, **`35,00%`** `HumanEval-40` |
 | **`Qwen2.5-3B v11_kd`** | `1.557 MB` | **`0,21s`** (`2.451 tok/s`) | **`61,67–77,53 tok/s`** (`BF16`) | **`88,10%`** `Top-1`, **`43,33%`** `GSM8K-30` |
+
+### Teste Prático de Geração Longa: Jogo da Cobrinha (HTML + CSS + JS)
+
+Teste em contexto automático (`max_seq=auto`, `repetition_penalty=1.1`, RTX 5060 8 GB WDDM) solicitando um jogo Snake completo em único arquivo HTML (`<canvas>` + CSS + JS):
+
+| Cartucho / Perfil | `max_seq` / `KV` | Decode (`tok/s`) | Tokens Gerados | Resultado |
+| :--- | :---: | :---: | :---: | :--- |
+| **`Qwen2.5-7B p2`** | `8192` / `BF16` | **`29,92`** | `1.036` | ✅ **Completo** (`<canvas>` + `<style>` + `<script>` + `</html>`) |
+| **`Qwen3-14B p3d`** | `8192` / `BF16` | **`20,02`** | `672` | ✅ **Completo** (`<canvas>` + `<style>` + `<script>` + `</html>`) |
+| **`Qwen2.5-3B p2`** | `8192` / `BF16` | **`55,68`** | `1.177` | ⚠️ **Parcial** (`<script>` + `</html>`, sem `<canvas>` — usou grid CSS) |
+| **`Qwen3-14B p3d_plus`** | `256` / `FP8` | — | — | ❌ **Não coube no contexto `auto`** (`max_seq=256`, sobram só `176` tokens para gerar HTML+CSS+JS) |
+| **`Qwen3-14B p3c`** | `256` / `FP8` | — | — | ❌ **Não coube no contexto `auto`** (`max_seq=256`, sobram só `176` tokens para gerar HTML+CSS+JS) |
+| **`Qwen2.5-14B p3b`** | `256` / `FP8` | — | — | ❌ **Não coube no contexto `auto`** (`max_seq=256`, sobram só `184` tokens para gerar HTML+CSS+JS) |
+
+> **Nota sobre `--max-seq auto` no Windows WDDM:** A função `negotiate_max_seq` em `dense_runtime.py` já reduz o contexto em degraus (`8192 → 4096 → 2048 → 1024 → 512 → 256`) mantendo uma margem de segurança de `350 MB` para o driver WDDM. Nos benchmarks principais (GPU limpa), `p3d_plus` negociou `8192 / FP8` e `p3c` negociou `2048 / FP8`; já na bateria do Jogo da Cobrinha, aplicativos de interface/desktop no Windows ocupavam VRAM adicional, fazendo com que a folga após carregar os pesos dos modelos de 14B (`4.815–5.839 MB`) descesse até o degrau `256 / FP8`.
 
 ### Testes Qualitativos via Chat CLI (Bateria de 6 Prompts)
 
@@ -179,11 +197,23 @@ python -m engine.v2_triton repack-moe legado_moe.hpkia --out moe_bin.hpkia --ggu
 | **`Qwen3-14B p3d`** *(sem KD)* | `8192` / `BF16` | **`29,2 – 31,1`** | ⚠️ Retornou `dict` | ✅ `10` e `8` | ✅ `zero` | ⚠️ 1 item (`Mercúrio`) | ✅ `14 mm` e `412` | ❌ Loop em inglês |
 | **`Qwen3-14B p3c`** *(sem KD)* | `1024` / `FP8` | **`22,9 – 24,1`** | ✅ Exato | ✅ `10` e `8` | ✅ `zero` | ⚠️ Usou `"Terra"`/`"Marte"` | ✅ `14 mm` e `412` | ✅ OFF: `quarta` / ⚠️ ON: `1024`t |
 
-> Mais detalhes técnicos em [`RELATORIO_FASES_HPKIA_V2.md`](RELATORIO_FASES_HPKIA_V2.md), [`docs/HPKIA_V2_ARQUITETURA_E_BENCHMARKS.md`](docs/HPKIA_V2_ARQUITETURA_E_BENCHMARKS.md) e [`docs/ESTRUTURA_ENGENHARIA_HPKIA_V2.md`](docs/ESTRUTURA_ENGENHARIA_HPKIA_V2.md).
+---
+
+## Documentação Técnica, Escala de Modelos & Roadmap (`v2.0` → `v2.1` → `v3.0`)
+
+O projeto segue uma arquitetura modular em três degraus **100% compatíveis com o mesmo formato binário `.hpkia`**:
+
+1. **[`docs/GUIA_PRATICO_ESCALA_E_ROADMAP_HPKIA.md`](docs/GUIA_PRATICO_ESCALA_E_ROADMAP_HPKIA.md)** — **Guia Prático Consolidado:** regras de ouro operacionais, comparativo completo dos 10 perfis, lições dos 42 ciclos históricos, **ranking de modelos maiores que valem o teste (`8B` a `70B`, como `Qwen3-30B-A3B`, `Qwen2.5-Coder-14B/32B`, `Mistral-Small-24B`, `Qwen3-32B` e `Llama-3.3-70B`) com métricas esperadas por faixa de VRAM (`8/12/16/24 GB`)**, e guia passo a passo para implementar a **`v2.1` em repositório separado**.
+2. **[`docs/HPKIA_V2_ARQUITETURA_E_BENCHMARKS.md`](docs/HPKIA_V2_ARQUITETURA_E_BENCHMARKS.md)** — Matemática da rotação `FWHT128`, kernels Triton *Multi-row*, análise *Roofline* e evolução experimental.
+3. **[`docs/ESTRUTURA_ENGENHARIA_HPKIA_V2.md`](docs/ESTRUTURA_ENGENHARIA_HPKIA_V2.md)** & **[`RELATORIO_FASES_HPKIA_V2.md`](RELATORIO_FASES_HPKIA_V2.md)** — Contratos internos, schemas JSON, QA de borda e relatório de entrega da `v2.0`.
+4. **[`docs/ESTRUTURA_ENGENHARIA_HPKIA_V2_1.md`](docs/ESTRUTURA_ENGENHARIA_HPKIA_V2_1.md)** — Especificação do módulo separado **`v2.1` (`hpkia-v2.1-node` em Go + SQLite WAL + Gateway LAN OpenAI/Ollama)** acoplado via IPC NDJSON ao motor `v2.0`.
+5. **[`docs/ARQUITETURA_HPKIA_V3_NATIVA.md`](docs/ARQUITETURA_HPKIA_V3_NATIVA.md)** & **[`docs/MIGRACAO_VERSAO_OFICIAL_HPKIA.md`](docs/MIGRACAO_VERSAO_OFICIAL_HPKIA.md)** — Especificação do futuro motor nativo **`v3.0` (`C++20 / CUDA / HIP`)**, substituto *drop-in* do worker GPU com *Persistent Megakernels*, *PagedAttention* multi-usuário, *Speculative Decoding* in-graph e *Conditional CUDA Graphs* no MoE.
 
 ---
 
 ## Testes TDD
+
+Suíte com **55 testes unitários e de integração** cobrindo formato binário, schemas JSON, dequantizadores, conversor, destilador, runtimes, Chat CLI, benchmarks e QA de borda:
 
 ```powershell
 python -m unittest discover -s tests -t . -v

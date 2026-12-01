@@ -1,0 +1,23 @@
+{
+  "model": "qwen2.5:7b",
+  "backend": "ollama_q4_k_m",
+  "approx_64tok_tps": 60.66,
+  "humaneval": {
+    "total": 164,
+    "passed": 135,
+    "pass@1": 82.32,
+    "seconds": 173.85
+  },
+  "gsm8k": {
+    "total": 100,
+    "correct": 92,
+    "exact_match": 92.0,
+    "seconds": 231.97
+  },
+  "ruler8k": {
+    "total": 12,
+    "correct": 12,
+    "score": 100.0,
+    "seconds": 33.66
+  }
+}

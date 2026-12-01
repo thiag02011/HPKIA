@@ -1,0 +1,65 @@
+[
+  {
+    "file": "qwen25_3b_p2.hpkia",
+    "max_seq": 8192,
+    "kv": "BF16",
+    "tps": 55.68,
+    "gen_tokens": 1177,
+    "complete_html_css_js": false,
+    "has_canvas": false,
+    "has_script": true,
+    "has_end_html": true,
+    "status": "TRUNCATED_OR_INCOMPLETE"
+  },
+  {
+    "file": "qwen25_7b_p2.hpkia",
+    "max_seq": 8192,
+    "kv": "BF16",
+    "tps": 29.92,
+    "gen_tokens": 1036,
+    "complete_html_css_js": true,
+    "has_canvas": true,
+    "has_script": true,
+    "has_end_html": true,
+    "status": "OK"
+  },
+  {
+    "file": "qwen3_14b_p3d.hpkia",
+    "max_seq": 8192,
+    "kv": "BF16",
+    "tps": 20.02,
+    "gen_tokens": 672,
+    "complete_html_css_js": true,
+    "has_canvas": true,
+    "has_script": true,
+    "has_end_html": true,
+    "status": "OK"
+  },
+  {
+    "file": "qwen3_14b_p3d_plus.hpkia",
+    "max_seq": 256,
+    "kv": "FP8",
+    "prompt_tokens": 76,
+    "avail_tokens": 176,
+    "status": "NO_CONTEXT",
+    "reason": "max_seq=256 (sobram apenas 176 tokens para gerar HTML+CSS+JS)"
+  },
+  {
+    "file": "qwen3_14b_p3c.hpkia",
+    "max_seq": 256,
+    "kv": "FP8",
+    "prompt_tokens": 76,
+    "avail_tokens": 176,
+    "status": "NO_CONTEXT",
+    "reason": "max_seq=256 (sobram apenas 176 tokens para gerar HTML+CSS+JS)"
+  },
+  {
+    "file": "qwen25_14b_p3b.hpkia",
+    "max_seq": 256,
+    "kv": "FP8",
+    "prompt_tokens": 68,
+    "avail_tokens": 184,
+    "status": "NO_CONTEXT",
+    "reason": "max_seq=256 (sobram apenas 184 tokens para gerar HTML+CSS+JS)"
+  }
+]

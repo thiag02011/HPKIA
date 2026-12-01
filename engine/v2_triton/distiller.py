@@ -349,8 +349,9 @@ def run_v11_gptq_pack(
 
             w = load_tensor_any(gf, data_off, info, to_cuda=use_cuda)
             rows, cols = int(w.shape[0]), int(w.shape[1])
-            if profile == "p3d":
+            if profile in ("p3d", "p3d_plus"):
                 is_blk0 = tname.startswith("blk.0.")
+                is_down = tname.endswith(".ffn_down.weight")
                 if tname == "output.weight":
                     from .converter import compress_rvq_g8_any
 
@@ -358,7 +359,7 @@ def run_v11_gptq_pack(
                 elif "attn_" in tname:
                     kind, blobs = compress_gptq_rvq_g8(w, h128, hess[tname], stages=3, kmeans_iters=kmeans_iters)
                 else:
-                    ffn_st = 3 if is_blk0 else 2
+                    ffn_st = 3 if (is_blk0 or (profile == "p3d_plus" and is_down)) else 2
                     kind, blobs = compress_gptq_rvq_g8(w, h128, hess[tname], stages=ffn_st, kmeans_iters=kmeans_iters)
             elif "attn_" in tname or tname == "output.weight":
                 w_fp8, sc = quantize_attn_fp8(w)
@@ -1160,7 +1161,7 @@ def distill_hpkia(
 ) -> Dict[str, Any]:
     """Unified dispatcher for V11 GPTQ-RVQ and V12 Codebook KD (Dense & MoE)."""
     local_teacher = resolve_model_source(teacher_gguf)
-    if method in ("v11_gptq", "p3d"):
+    if method in ("v11_gptq", "p3d", "p3d_plus"):
         return run_v11_gptq_pack(local_teacher, out_hpkia, profile=method, device=device, verbose=verbose)
     header, _ = read_hpkia_header(src_hpkia)
     if header.meta.arch == "qwen2moe":

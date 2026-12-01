@@ -53,7 +53,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_pack.add_argument(
         "--profile",
         default="p3c",
-        choices=["p1", "p2", "p3a", "p3b", "p3b_plus", "p3c", "p3d", "moe_asym", "v11_gptq"],
+        choices=["p1", "p2", "p3a", "p3b", "p3b_plus", "p3c", "p3d", "p3d_plus", "moe_asym", "v11_gptq"],
         help="Asymmetric quantization profile (default: p3c)",
     )
     p_pack.add_argument("--n-hot", type=int, default=20, help="Hot L3 experts for moe_asym (default: 20)")
@@ -142,7 +142,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     if args.command == "pack":
-        if args.profile in ("v11_gptq", "p3d"):
+        if args.profile in ("v11_gptq", "p3d", "p3d_plus"):
             res = distill_hpkia(
                 src_hpkia=args.source,
                 out_hpkia=args.out,

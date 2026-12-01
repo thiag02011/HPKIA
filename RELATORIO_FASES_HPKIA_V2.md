@@ -93,3 +93,31 @@ Registro incremental da engenharia, refatoração modular e validação TDD da v
 - **Suíte TDD:** `tests/test_qa_edgecases.py` (**9 testes de regressão QA**).
 
 **Validação final:** `python -m unittest discover -s tests -t . -v` → **46/46 OK** (`53,17s`).
+
+---
+
+## Fase 7 — Otimização `gqa_sdpa_decode_kernel`, Perfis `p3d`/`p3d_plus`, Suporte Multi-Arquitetura e Benchmarks Públicos
+
+**Entregas implementadas:**
+- **Kernel Triton GQA M=1 (`gqa_sdpa_decode_kernel`):** substituiu o `repeat_interleave + F.scaled_dot_product_attention` sobre `max_seq` completo dentro do `CUDAGraph`, acelerando o decode do `3B` em `max_seq=8192` de `23,8 tok/s` para **`64–77,5 tok/s`** e do `Qwen3-14B p3c` de `17,28 tok/s` para **`22,9–24,1 tok/s`**.
+- **Validação estrutural e novas arquiteturas (`check`, `llama`, `mistral`):** `check_gguf_support`, `head_dim` dinâmico (`attention.key_length`), RoPE intercalado para GGUF `llama`/`mistral` e autodetecção de ChatML (`Hermes-3-Llama-3.2-3B`).
+- **Política padrão `--kv-dtype auto`:** prioriza `KV BF16` quando há folga de VRAM (`3B`, `7B`, `14B p3d`) e usa `FP8` quando apertado (`14B p3c`).
+- **Perfis `p3d` e `p3d_plus` (`V11 GPTQ Cholesky`):** `p3d` (`G=8 L=3` em Atenção/`blk.0`/`output` + `L=2` FFN -> `4.400,92 MB`) e `p3d_plus` (subindo `ffn_down` para `L=3`).
+- **Conformidade Apache-2.0 e suíte TDD:** `LICENSE`, `NOTICE`, cabeçalhos SPDX em 30 arquivos `.py` e `tests/test_extra_tdd.py` (**55/55 testes OK**).
+- **Publicação Hugging Face (`Thi2011`):** 7 repositórios individuais no ar (`0.5B`, `3B p2`, `Hermes-3 3B p2`, `7B p2`, `14B p3d`, `14B p3b`, `14B p3c`).
+
+### Resultados Consolidados em Benchmarks Públicos (RTX 5060 8 GB / WDDM)
+
+| Modelo / Perfil | Disco | `max_seq` / `KV` | Prefill (`512t`) | Decode (`M=1`) | `HumanEval` (`164/164`) | `GSM8K` | `RULER` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`Qwen2.5-3B-Instruct` (`BF16` oficial)** | — | — | — | — | `74,40%` | `86,70%` | — |
+| **`Qwen2.5-3B` (`Q4_K_M` Ollama, mesmo harness)** | `~1,9 GB` | `8192` | — | `~109,58 tok/s` *(llama.cpp)* | **`65,24%`** (`107/164`) | **`77,50%`** (`155/200`) | `83,33%` (`10/12` @ 8K) |
+| **`Qwen2.5-3B p2` (`HPKIA v2`)** | `1.863 MB` | `8192` / `BF16` | `1.382 tok/s` (`CosSim=1.0`) | `65,18 tok/s` | `59,76%` (`98/164`) | `72,50%` (`145/200`) | **`100,0%` (`12/12` @ 8K e 16K)** / **`75,0%` @ 32K** |
+| **`Qwen2.5-7B-Instruct` (`BF16` oficial)** | — | — | — | — | `84,80%` | `91,60%` | — |
+| **`Qwen2.5-7B` (`Q4_K_M` Ollama, mesmo harness)** | `~4,7 GB` | `8192` | — | `~60,66 tok/s` *(llama.cpp)* | **`82,32%`** (`135/164`) | **`92,00%`** (`92/100`) | **`100,0%`** (`12/12` @ 8K) |
+| **`Qwen2.5-7B p2` (`HPKIA v2`)** | `4.338 MB` | `8192` / `BF16` | `664 tok/s` (`CosSim=1.0`) | `31,50 tok/s` | `76,22%` (`125/164`) | `87,00%` (`87/100`) | **`100,0%`** (`12/12` @ 8K) |
+| **`Qwen3-14B p3d` (`HPKIA v2`, sem KD)** | `4.401 MB` | `8192` / `BF16` | `943 tok/s` (`CosSim=0.999943`) | **`31,71 tok/s`** | `65,85%` (`108/164`) | `71,00%` (`71/100`) | **`100,0%`** (`12/12` @ 8K) |
+| **`Qwen3-14B p3d_plus` (`HPKIA v2`, sem KD)** | `4.815 MB` | `8192` / `FP8` | `917 tok/s` (`CosSim=0.999936`) | **`29,03 tok/s`** | `65,24%` (`107/164`) | **`77,00%`** (`77/100`) | **`100,0%`** (`12/12` @ 8K) |
+| **`Qwen3-14B p3c` (`HPKIA v2`, sem KD)** | `5.839 MB` | `2048` / `FP8` | `623 tok/s` (`CosSim=0.999593`) | `24,65 tok/s` | **`78,05%`** (`128/164`) | **`85,00%`** (`85/100`) | — |
+
+**Arquivos de evidência em `benchmarks/`:** `qwen25_3b_p2_full_public.json`, `qwen25_3b_p2_ruler_16k_32k.json`, `qwen25_3b_q4km_ollama_public.json`, `qwen25_7b_p2_full_public.json`, `qwen25_7b_q4km_ollama_public.json`, `qwen3_14b_p3d_full_public.json`, `qwen3_14b_p3d_plus_full_public.json`, `qwen3_14b_p3c_full_public.json`, `snake_cli_comparison.json`.

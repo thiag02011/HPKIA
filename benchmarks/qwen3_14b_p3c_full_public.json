@@ -1,0 +1,58 @@
+{
+  "hardware": {
+    "gpu_name": "NVIDIA GeForce RTX 5060",
+    "vram_total_mb": 8123.75,
+    "cuda_free_mb": 186.98,
+    "cuda_allocated_mb": 6193.86,
+    "platform": "Windows-11-10.0.26100-SP0",
+    "torch_version": "2.11.0+cu128",
+    "triton_version": "3.9.0",
+    "cpu_name": "AMD64 Family 23 Model 1 Stepping 1, AuthenticAMD",
+    "cpu_arch": "x86_64",
+    "cpu_cores": 16,
+    "ram_total_mb": 16328.5,
+    "gpu_vendor": "nvidia",
+    "backend": "cuda",
+    "support_status": "cuda_supported"
+  },
+  "cartridge": {
+    "file": "qwen3_14b_p3c.hpkia",
+    "size_mb": 5839.42,
+    "profile": "p3c",
+    "arch": "qwen3",
+    "kd_steps": 0
+  },
+  "prefill": {
+    "mode": "Full",
+    "ttft_512_s": 0.8217,
+    "tps": 623.11,
+    "chunk512_cossim": 0.999593
+  },
+  "decode": {
+    "max_seq": 2048,
+    "tps": 24.65,
+    "kv_fp8": true,
+    "dyn_thresh": null
+  },
+  "quality": {
+    "humaneval_pass1": 78.05,
+    "gsm8k_em": 85.0,
+    "ruler8k_score": null,
+    "details": {
+      "humaneval": {
+        "total": 164,
+        "passed": 128,
+        "pass@1": 78.05,
+        "seconds": 512.17
+      },
+      "gsm8k": {
+        "total": 100,
+        "correct": 85,
+        "exact_match": 85.0,
+        "seconds": 1073.39
+      }
+    }
+  },
+  "schema_version": "2.0",
+  "timestamp_utc": "2026-12-01T20:59:52.228876+00:00"
+}

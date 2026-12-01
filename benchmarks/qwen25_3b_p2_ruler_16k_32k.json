@@ -1,0 +1,14 @@
+{
+  "ruler_16384": {
+    "total": 12,
+    "correct": 12,
+    "score": 100.0,
+    "seconds": 90.87
+  },
+  "ruler_32768": {
+    "total": 12,
+    "correct": 9,
+    "score": 75.0,
+    "seconds": 245.46
+  }
+}
