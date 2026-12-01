@@ -189,6 +189,24 @@ python -m engine.v2_triton repack-moe legado_moe.hpkia --out moe_bin.hpkia --ggu
 python -m unittest discover -s tests -t . -v
 ```
 
+---
+
+## Modelos Pré-Comprimidos de Referência (Hugging Face Hub)
+
+Cartuchos **`.hpkia v2.0`** prontos para download e execução direta:
+
+| Modelo / Perfil | Tamanho | Repositório Hugging Face | Comando rápido (`hf download`) |
+| :--- | :---: | :--- | :--- |
+| **`Qwen3-14B p3c`** | `5.839 MB` | https://huggingface.co/Thi2011/HPKIA-Qwen3-14B-p3c | `hf download Thi2011/HPKIA-Qwen3-14B-p3c qwen3_14b_p3c.hpkia --local-dir .` |
+| **`Qwen3-14B p3d`** *(V11 GPTQ)* | `4.401 MB` | https://huggingface.co/Thi2011/HPKIA-Qwen3-14B-p3d | `hf download Thi2011/HPKIA-Qwen3-14B-p3d qwen3_14b_p3d.hpkia --local-dir .` |
+| **`Qwen2.5-14B p3b`** | `5.419 MB` | https://huggingface.co/Thi2011/HPKIA-Qwen2.5-14B-p3b | `hf download Thi2011/HPKIA-Qwen2.5-14B-p3b qwen25_14b_p3b.hpkia --local-dir .` |
+| **`Qwen2.5-7B p2`** | `4.338 MB` | https://huggingface.co/Thi2011/HPKIA-Qwen2.5-7B-p2 | `hf download Thi2011/HPKIA-Qwen2.5-7B-p2 qwen25_7b_p2.hpkia --local-dir .` |
+| **`Qwen2.5-3B p2`** | `1.863 MB` | https://huggingface.co/Thi2011/HPKIA-Qwen2.5-3B-p2 | `hf download Thi2011/HPKIA-Qwen2.5-3B-p2 qwen25_3b_p2.hpkia --local-dir .` |
+| **`Hermes-3-Llama-3.2-3B p2`** | `2.140 MB` | https://huggingface.co/Thi2011/HPKIA-Hermes-3-Llama-3.2-3B-p2 | `hf download Thi2011/HPKIA-Hermes-3-Llama-3.2-3B-p2 hermes3_llama32_3b_p2.hpkia --local-dir .` |
+| **`Qwen2.5-0.5B p2 + KD14B`** | `345 MB` | https://huggingface.co/Thi2011/HPKIA-Qwen2.5-0.5B-p2-kd14b | `hf download Thi2011/HPKIA-Qwen2.5-0.5B-p2-kd14b qwen25_05b_p2_kd14b.hpkia --local-dir .` |
+
+---
+
 ## Licença
 
-Distribuído sob licença **Apache 2.0**.
+Distribuído sob licença **Apache 2.0**. Veja [`LICENSE`](LICENSE) e [`NOTICE`](NOTICE).
