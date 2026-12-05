@@ -1,0 +1,29 @@
+# Ambientes virtuais e caches Python/Triton
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.triton_cache/
+.hypothesis/
+
+# Modelos pesados e cartuchos binários
+*.hpkia
+*.hpllm
+*.gguf
+*.pt
+*.pth
+*.bin
+*.safetensors
+
+# Logs, ambiente local, IDEs e SO
+*.log
+.env
+.env.*
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

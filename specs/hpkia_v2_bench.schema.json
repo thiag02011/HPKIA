@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hpkia.dev/schemas/hpkia_v2_bench.schema.json",
+  "title": "HPKIA v2.0 Benchmark Report JSON Schema",
+  "description": "Deterministic validation report emitted by engine.v2_triton.bench_json.",
+  "type": "object",
+  "required": ["schema_version", "timestamp_utc", "hardware", "cartridge", "prefill", "decode", "quality"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "2.0"
+    },
+    "timestamp_utc": {
+      "type": "string",
+      "minLength": 10
+    },
+    "hardware": {
+      "type": "object",
+      "required": ["gpu_name", "vram_total_mb", "cuda_free_mb"],
+      "properties": {
+        "gpu_name": { "type": "string" },
+        "vram_total_mb": { "type": "number", "minimum": 0 },
+        "cuda_free_mb": { "type": "number", "minimum": 0 },
+        "cuda_allocated_mb": { "type": "number", "minimum": 0 },
+        "platform": { "type": "string" },
+        "torch_version": { "type": "string" },
+        "triton_version": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "cartridge": {
+      "type": "object",
+      "required": ["file", "size_mb", "profile"],
+      "properties": {
+        "file": { "type": "string" },
+        "size_mb": { "type": "number", "minimum": 0 },
+        "profile": { "type": "string" },
+        "arch": { "type": "string" },
+        "kd_steps": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": true
+    },
+    "prefill": {
+      "type": "object",
+      "required": ["mode", "ttft_512_s", "tps"],
+      "properties": {
+        "mode": { "type": "string", "enum": ["Full", "Chunk512", "MoEChunked", "Mock", "N/A"] },
+        "ttft_512_s": { "type": ["number", "null"], "minimum": 0 },
+        "tps": { "type": ["number", "null"], "minimum": 0 },
+        "chunk512_cossim": { "type": ["number", "null"], "minimum": -1, "maximum": 1.0001 }
+      },
+      "additionalProperties": true
+    },
+    "decode": {
+      "type": "object",
+      "required": ["max_seq", "tps"],
+      "properties": {
+        "max_seq": { "type": "integer", "minimum": 1 },
+        "tps": { "type": ["number", "null"], "minimum": 0 },
+        "kv_fp8": { "type": "boolean" },
+        "dyn_thresh": { "type": ["number", "null"] }
+      },
+      "additionalProperties": true
+    },
+    "quality": {
+      "type": "object",
+      "required": ["humaneval_pass1", "gsm8k_em", "ruler8k_score"],
+      "properties": {
+        "humaneval_pass1": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "gsm8k_em": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "ruler8k_score": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "details": { "type": "object" }
+      },
+      "additionalProperties": true
+    }
+  }
+}
