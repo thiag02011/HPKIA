@@ -257,6 +257,12 @@ python -m unittest discover -s tests -t . -v
 
 ---
 
+## Contato
+
+- **E-mail:** [contato.hyperpack@gmail.com](mailto:contato.hyperpack@gmail.com)
+
+---
+
 ## Licença
 
 Distribuído sob licença **Apache 2.0**. Veja [`LICENSE`](LICENSE) e [`NOTICE`](NOTICE).
