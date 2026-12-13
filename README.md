@@ -106,16 +106,9 @@ Model dimensions (`dim`, `ffn_dim`, `block_count`, `n_heads`, `n_kv`, `head_dim`
 
 | Name (CLI Flag) | Attention (`attn_*`) | FFN (`gate` / `up` / `down`) | `output.weight` | Calibration | GPU `bpw`* | When to use |
 | :--- | :--- | :--- | :--- | :---: | :---: | :--- |
-| **Standard (`p2`)** | `FP8` (E4M3) | `RVQ G=4, L=2` (`blk.0` at `L=3`) | `RVQ G=4, L=3` | ❌ | `~5.05` | **Default for `0.5B–7B/8B`** and small `Llama`/`Mistral`: max speed and fidelity without KD. |
-| **Compat (`p1`)** | `RVQ G=4, L=3` | `RVQ G=4, L=2` (`blk.0` at `L=3`) | `RVQ G=4, L=3` | ❌ | `~4.65` | Pure `G=4` variant without `FP8` (useful on GPUs lacking native `FP8`, e.g., RDNA3). |
-| **Fast-12G (`p3a`)** | `RVQ G=4, L=3` | `RVQ G=8, L=3` | `RVQ G=8, L=3` | ❌ | `~3.80` | Uniform 3-stage `G=8` for fast zero-calibration conversion on `12 GB+` GPUs. |
-| **Legacy (`p3b`)** | `RVQ G=4, L=3` | `RVQ G=8, L=2` | `RVQ G=8, L=2` | RMS (32 prompts) | `~2.98` | High uniform compression on `7B–14B` (`100%` `RULER 8K` on `Qwen2.5-14B`). |
-| **Legacy+ (`p3b_plus`)** | `RVQ G=4, L=3` | `blk.0` at `G=8, L=4`; others `G=8, L=2` | `RVQ G=8, L=4` | RMS (32 prompts) | `~3.05` | Same as `p3b`, reinforcing `blk.0` and `lm_head` for just `+85 MB`. |
 | **Precision (`p3c`)** *(default)* | `RVQ G=4, L=3` | `blk.0` `G=8, L=4`; `ffn_down` `L=3`; `gate/up` `L=2` | `RVQ G=8, L=4` | RMS (32 prompts) | `~3.30` | **Highest *zero-KD* quality for `14B`** on 8 GB (`1K–2K KV`) or `32B` on 16 GB. |
-| **Extended (`p3d`)** | `GPTQ G=8, L=3` | `blk.0` `G=8, L=3`; others `G=8, L=2` (Cholesky) | `RVQ G=8, L=3` | Hessian (`V11`) | **`~2.38`** | **Smallest footprint & highest context/speed on `14B`** (`4.40 GB`, **`32.2 tok/s`**, **`8K KV BF16`** on 8 GB). |
 | **Compact (`p3d_plus`)** | `GPTQ G=8, L=3` | `blk.0` `L=3`; `ffn_down` `GPTQ L=3`; `gate/up` `L=2` | `RVQ G=8, L=3` | Hessian (`V11`) | `~2.66` | **Balance between `Extended` and `Precision`:** Cholesky compensation + `L=3` protection on `ffn_down` (`~4.88 GB` on `14B`, `8K KV FP8`). |
-| **Small-GPTQ (`v11_gptq`)** | `FP8` (E4M3) | `GPTQ-RVQ G=8, L=3` (Cholesky 128) | `FP8` | Hessian (`V11`) | `~4.10` | **Required for `G=8` on `<= 3B` (`dim <= 2048`)**, ideal base for `V12 KD`. |
-| **MoE (`moe_asym`)** | `FP8` (E4M3) | `shexp` in `FP8`; *hot experts* `G=8, L=3`; *cold* `G=8, L=2` | `FP8` | Routing | `~2.65` | Exclusive to sparse `qwen2moe` models (`Qwen1.5-MoE-A2.7B`). |
+| **Extended (`p3d`)** | `GPTQ G=8, L=3` | `blk.0` `G=8, L=3`; others `G=8, L=2` (Cholesky) | `RVQ G=8, L=3` | Hessian (`V11`) | **`~2.38`** | **Smallest footprint & highest context/speed on `14B`** (`4.40 GB`, **`32.2 tok/s`**, **`8K KV BF16`** on 8 GB). |
 
 - **`G=4` vs. `G=8` (`*GPU bpw` excludes `token_embd`, kept in CPU pinned RAM):** each stage uses a `256`-centroid codebook (`8 bits` per index) + `rblk` (`BF16` per `128`-element block = `0.125 bpw`). Under `G=4` (`4` weights/index), each stage costs **`2 bpw`** (`L=2 ≈ 4.13 bpw`, `L=3 ≈ 6.13 bpw`); under `G=8` (`8` weights/index), each stage costs **`1 bpw`** (`L=2 ≈ 2.13 bpw`, `L=3 ≈ 3.13 bpw`, `L=4 ≈ 4.13 bpw`).
 
