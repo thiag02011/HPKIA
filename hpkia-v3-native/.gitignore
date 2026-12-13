@@ -1,0 +1,23 @@
+# Compiled binaries & build outputs
+hpkia-worker-v3
+*.exe
+*.test
+*.out
+*.so
+*.dll
+*.dylib
+build/
+CMakeFiles/
+CMakeCache.txt
+
+# Python & virtual environments
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# IDEs & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -19,6 +19,14 @@ dist/
 *.bin
 *.safetensors
 
+# Binários compilados e banco local
+*.exe
+*.dll
+*.so
+catalog.db*
+*.db-wal
+*.db-shm
+
 # Logs, ambiente local, IDEs e SO
 *.log
 .env
