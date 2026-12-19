@@ -1,5 +1,6 @@
 # Compiled binaries & build outputs
-hpkia-worker-v3
+/hpkia-worker-v3
+/native_driver/hpkia-worker-v3
 *.exe
 *.test
 *.out
